@@ -12,8 +12,10 @@
  * io-sock instance and puts it into the buffer. The play thread takes
  * the frames out in order and writes them to the sound card with
  * libasound, which blocks while the card's buffer is full, so the card's
- * clock paces it. The main thread waits for signals and twice a second
- * writes the status file. The network and play threads run above the
+ * clock paces it, and keeps how loud each 20 ms of it is (levels.h). The
+ * main thread waits for signals, writes the status file twice a second,
+ * and writes the levels file, for the music page's waveform, ten times
+ * a second. The network and play threads run above the
  * priority of ordinary programs, so the drawing of the touch screen app
  * cannot hold them up.
  *
@@ -31,7 +33,7 @@
 #ifdef __USAGE
 %C - plays the music stream from the 10BASE-T1S bus through io-snd
 
-%C [-v] [-t prefix] [-p port] [-D device] [-b ms] [-o file]
+%C [-v] [-t prefix] [-p port] [-D device] [-b ms] [-o file] [-w file]
 %C -V
 
 Options:
@@ -46,6 +48,9 @@ Options:
              100).
  -o file     The status file, written again twice a second (default
              /dev/shmem/music-rx). An empty name writes none.
+ -w file     The levels file, how loud the last two seconds of music
+             were, written again ten times a second (default
+             /dev/shmem/music-rx.levels). An empty name writes none.
  -v          Verbose: write every log message to stderr as well as to
              slog2 (slog2info -b music_rx).
  -V          Print the version and exit.
@@ -76,6 +81,7 @@ start-up.
 #include <time.h>
 #include <unistd.h>
 
+#include "levels.h"
 #include "log.h"
 #include "music_status.h"
 #include "sock.h"
@@ -85,6 +91,7 @@ start-up.
 #define DEFAULT_SOCK   "/alt"
 #define DEFAULT_DEVICE "plughw:CARD=BCM2711 pcm,DEV=0"
 #define DEFAULT_STATUS "/dev/shmem/music-rx"
+#define DEFAULT_LEVELS "/dev/shmem/music-rx.levels"
 #define DEFAULT_BUF_MS 100
 #define BUF_MS_MIN     20
 #define BUF_MS_MAX     1000
@@ -94,7 +101,8 @@ start-up.
 #define PCM_LATENCY_US 40000
 /* How often to try again to open the socket or the sound card. */
 #define RETRY_MS 1000
-/* How often to write the status file, and to log the counts. */
+/* How often to write the levels file, the status file, and the counts. */
+#define LEVELS_MS  100
 #define STATUS_MS  500
 #define SUMMARY_MS 10000
 /* Above ordinary programs (10), below io-sock and io-snd. */
@@ -110,15 +118,17 @@ start-up.
 	const char *device;
 	uint32_t buf_ms;
 	const char *status;
+	const char *levels;
 };
 
 static struct opts o = { DEFAULT_SOCK, STREAM_PORT, DEFAULT_DEVICE,
-	DEFAULT_BUF_MS, DEFAULT_STATUS };
+	DEFAULT_BUF_MS, DEFAULT_STATUS, DEFAULT_LEVELS };
 
 /* The jitter buffer and what goes with it, under mx. */
 static pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cv;
 static struct jb jb;
+static struct levels lv;
 static char from[INET_ADDRSTRLEN];
 static uint32_t xruns;
 static int pcm_error;
@@ -513,6 +523,8 @@ play_main(void *arg)
 			pthread_mutex_lock(&mx);
 			continue;
 		default:
+			levels_add(&lv, out, n, STREAM_CHANNELS, rate,
+			    g == JB_GET_SILENCE);
 			pthread_mutex_unlock(&mx);
 			play(out, n, rate);
 			pthread_mutex_lock(&mx);
@@ -562,23 +574,18 @@ status_take(struct music_status *s)
 }
 
 /*
- * Writes the status file again, all of it in one write(). /dev/shmem has
- * no rename(), so the file is rewritten in place: a reader can find it
- * empty for a moment. Logs a failure once per cause.
+ * Writes the file path again with the len bytes at text, all in one
+ * write(). /dev/shmem has no rename(), so the file is rewritten in
+ * place: a reader can find it empty for a moment. Logs a failure once
+ * per cause, kept in *last_error.
  */
 static void
-status_write(const struct music_status *s)
+file_write(const char *path, const char *text, size_t len, int *last_error)
 {
-	static int last_error;
-	char text[MUSIC_STATUS_MAX];
-	size_t len;
 	int fd, error;
 
-	if (o.status[0] == '\0')
-		return;
-	len = music_status_format(text, sizeof(text), s);
 	error = 0;
-	fd = open(o.status, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
 	if (fd == -1) {
 		error = errno;
 	} else {
@@ -587,9 +594,35 @@ status_write(const struct music_status *s)
 		if (close(fd) == -1 && error == 0)
 			error = errno;
 	}
-	if (error != 0 && error != last_error)
-		log_msg(LOG_WARN, "status: %s: %s", o.status, strerror(error));
-	last_error = error;
+	if (error != 0 && error != *last_error)
+		log_msg(LOG_WARN, "%s: %s", path, strerror(error));
+	*last_error = error;
+}
+
+/* Writes the status file again. */
+static void
+status_write(const struct music_status *s)
+{
+	static int last_error;
+	char text[MUSIC_STATUS_MAX];
+
+	if (o.status[0] == '\0')
+		return;
+	file_write(o.status, text, music_status_format(text, sizeof(text), s),
+	    &last_error);
+}
+
+/* Writes the levels file again, with the state and the time given. */
+static void
+levels_write(const char *state, uint64_t now)
+{
+	static int last_error;
+	char text[LEVELS_TEXT_MAX];
+
+	if (o.levels[0] == '\0')
+		return;
+	file_write(o.levels, text,
+	    levels_format(text, sizeof(text), &lv, state, now), &last_error);
 }
 
 static void
@@ -597,7 +630,7 @@ usage(void)
 {
 	fprintf(stderr,
 	    "usage: music-rx [-v] [-t prefix] [-p port] [-D device] [-b ms] "
-	    "[-o file]\n"
+	    "[-o file] [-w file]\n"
 	    "       music-rx -V\n");
 	exit(1);
 }
@@ -609,7 +642,7 @@ options(int argc, char *argv[], bool *verbose)
 	char *end;
 	int c;
 
-	while ((c = getopt(argc, argv, "b:D:o:p:t:vV")) != -1) {
+	while ((c = getopt(argc, argv, "b:D:o:p:t:vVw:")) != -1) {
 		switch (c) {
 		case 'b':
 			errno = 0;
@@ -642,6 +675,9 @@ options(int argc, char *argv[], bool *verbose)
 		case 'V':
 			printf("music-rx %s\n", APP_VERSION);
 			exit(0);
+		case 'w':
+			o.levels = optarg;
+			break;
 		default:
 			usage();
 		}
@@ -674,6 +710,7 @@ main(int argc, char *argv[])
 	    o.sock[0] != '\0' ? o.sock : "the default io-sock", o.device,
 	    (unsigned)o.buf_ms, o.status[0] != '\0' ? o.status : "none");
 	jb_init(&jb, o.buf_ms, IDLE_MS);
+	levels_init(&lv);
 
 	pthread_condattr_init(&ca);
 	pthread_condattr_setclock(&ca, CLOCK_MONOTONIC);
@@ -695,20 +732,26 @@ main(int argc, char *argv[])
 	}
 
 	/*
-	 * Twice a second: the status file, and the stream's load on the
-	 * bus over that half second. Every SUMMARY_MS while a stream runs,
-	 * a log line with the counts.
+	 * Ten times a second: the levels file. Twice a second: the status
+	 * file, and the stream's load on the bus over that half second.
+	 * Every SUMMARY_MS while a stream runs, a log line with the counts.
 	 */
 	summary_since = zero;
 	xr_summary = 0;
 	last_bytes = 0;
 	last_ms = summary_ms = now_ms();
 	for (;;) {
-		wait.tv_sec = STATUS_MS / 1000;
-		wait.tv_nsec = (long)(STATUS_MS % 1000) * 1000000;
+		wait.tv_sec = LEVELS_MS / 1000;
+		wait.tv_nsec = (long)(LEVELS_MS % 1000) * 1000000;
 		sig = sigtimedwait(&set, &info, &wait);
 		pthread_mutex_lock(&mx);
 		now = now_ms();
+		if (sig != SIGTERM && sig != SIGINT)
+			levels_write(state_name(jb.state), now);
+		if (sig == -1 && now - last_ms < STATUS_MS) {
+			pthread_mutex_unlock(&mx);
+			continue;
+		}
 		status_take(&st);
 		bytes = jb.c.wire_bytes;
 		if (now > last_ms)
@@ -740,6 +783,7 @@ main(int argc, char *argv[])
 		if (sig == SIGTERM || sig == SIGINT) {
 			strcpy(st.state, "stopped");
 			status_write(&st);
+			levels_write(st.state, now);
 			return (0);
 		}
 		status_write(&st);
