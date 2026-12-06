@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+# SPDX-License-Identifier: Apache-2.0
+#
+# LVGL, at the release in docs/build.md. Clone with --recurse-submodules,
+# or run "git submodule update --init" after cloning.
+[submodule "ext/lvgl"]
+	path = ext/lvgl
+	url = https://github.com/lvgl/lvgl.git
