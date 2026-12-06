@@ -1,0 +1,82 @@
+# SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+# SPDX-License-Identifier: Apache-2.0
+
+name: Bug report
+description: Something in the app does not work as documented.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Security problems go through private
+        reporting instead; see SECURITY.md.
+
+        Logs can contain MAC addresses, IP addresses and serial numbers.
+        Replace them with placeholders if you prefer.
+  - type: input
+    id: app-version
+    attributes:
+      label: App version
+      description: Release tag, or commit SHA if built from source.
+      placeholder: v0.1.0 or 1a2b3c4d5e6f
+    validations:
+      required: true
+  - type: input
+    id: sdp-version
+    attributes:
+      label: QNX SDP version
+      placeholder: "8.0.x"
+    validations:
+      required: true
+  - type: input
+    id: bsp-build
+    attributes:
+      label: BSP build
+      description: Name and build number of the board support package.
+    validations:
+      required: true
+  - type: input
+    id: board
+    attributes:
+      label: Board
+      placeholder: Raspberry Pi 4 Model B, 4 GB
+    validations:
+      required: true
+  - type: textarea
+    id: hardware
+    attributes:
+      label: Display, touch and CAN hardware
+      description: >-
+        The display and its resolution, the touch screen and its mtouch
+        driver, the CAN board and how it is wired, and the node.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Commands, from boot to the problem.
+      placeholder: |
+        1. Run start-light.sh
+        2. Tap ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: slog2info
+    attributes:
+      label: slog2info output
+      description: Output of `slog2info -b demo_app`, best with the app started with -v.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Workarounds tried, related issues, other context.
