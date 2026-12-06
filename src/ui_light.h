@@ -10,14 +10,14 @@
  * Called from the UI thread only, after disp_open().
  */
 
-#ifndef UI_H
-#define UI_H
+#ifndef UI_LIGHT_H
+#define UI_LIGHT_H
 
 #include "light.h"
 
 typedef void ui_tap_fn(void *arg);
 
-int ui_create(ui_tap_fn *on_tap, void *arg);
-void ui_show(enum light_view view, const struct light_state *s);
+int ui_light_create(ui_tap_fn *on_tap, void *arg);
+void ui_light_show(enum light_view view, const struct light_state *s);
 
-#endif /* UI_H */
+#endif /* UI_LIGHT_H */

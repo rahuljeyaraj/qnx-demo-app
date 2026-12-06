@@ -4,7 +4,7 @@
  */
 
 /*
- * The screen. See ui.h.
+ * The screen. See ui_light.h.
  *
  * Sizes follow the display, so the layout fits any resolution. The
  * button takes its look from the node's report alone: lit in the node's
@@ -14,7 +14,7 @@
 #include <errno.h>
 
 #include "lvgl.h"
-#include "ui.h"
+#include "ui_light.h"
 
 #define COLOR_BG	   0x0d1117
 #define COLOR_TEXT	   0xe6edf3
@@ -66,7 +66,7 @@ is_bright(const struct light_rgb *c)
  * tapped. The view starts silent. Returns 0 or an errno value.
  */
 int
-ui_create(ui_tap_fn *on_tap, void *arg)
+ui_light_create(ui_tap_fn *on_tap, void *arg)
 {
 	static lv_style_transition_dsc_t press_trans;
 	static const lv_style_prop_t press_props[] = {
@@ -139,7 +139,7 @@ ui_create(ui_tap_fn *on_tap, void *arg)
 	lv_obj_set_style_text_color(by, lv_color_hex(COLOR_TEXT_DIM), 0);
 	lv_obj_align_to(by, status, LV_ALIGN_OUT_BOTTOM_MID, 0, h / 60);
 
-	ui_show(LIGHT_VIEW_SILENT, NULL);
+	ui_light_show(LIGHT_VIEW_SILENT, NULL);
 	return (0);
 }
 
@@ -156,7 +156,7 @@ set_line(lv_obj_t *label, lv_obj_t *above, int32_t gap, const char *text)
  * it is not read when view is LIGHT_VIEW_SILENT and may be NULL then.
  */
 void
-ui_show(enum light_view view, const struct light_state *s)
+ui_light_show(enum light_view view, const struct light_state *s)
 {
 	const char *text, *by_text;
 	lv_color_t fill, edge, glyph;

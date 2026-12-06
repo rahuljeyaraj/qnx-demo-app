@@ -63,7 +63,7 @@ start-up.
 #include "light.h"
 #include "log.h"
 #include "lvgl.h"
-#include "ui.h"
+#include "ui_light.h"
 #include "version.h"
 
 #define PULSE_SCREEN (_PULSE_CODE_MINAVAIL + 0)
@@ -139,7 +139,7 @@ show(struct app *a)
 	enum light_view v;
 
 	v = light_view(&a->light);
-	ui_show(v, s);
+	ui_light_show(v, s);
 	if (v == LIGHT_VIEW_SILENT)
 		log_msg(LOG_INFO, "light: no LIGHT_STATE for %d ms", SILENT_MS);
 	else
@@ -275,7 +275,7 @@ start(struct app *a, int display, const char *ifname, const char *sock)
 		log_msg(LOG_ERROR, "display: %s", strerror(error));
 		return (error);
 	}
-	error = ui_create(tapped, a);
+	error = ui_light_create(tapped, a);
 	if (error != 0) {
 		log_msg(LOG_ERROR, "screen: %s", strerror(error));
 		return (error);
