@@ -100,7 +100,8 @@ qnx-t1s-can-gateway's `docs/usage.md`.
 The Pi and the EVB sit at the two ends of the bus, each with its
 terminator. The node sits in between, without one. Tools on the Pi reach
 the bus through the `SOCK` environment variable, for example
-`SOCK=/alt ifconfig lan865x0`.
+`SOCK=/alt ifconfig lan865x0`. [demo.md](demo.md) has what the
+presenter types.
 
 ## The log
 

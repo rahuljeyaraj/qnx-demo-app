@@ -64,7 +64,8 @@ By default the app uses `can0` in the io-sock instance `/can`, and the
 first display with a monitor attached. [docs/usage.md](docs/usage.md)
 describes the options, what the Pi must run first, the start script of
 the demo [config/start-demo.sh.example](config/start-demo.sh.example),
-the log and the checks on the Pi.
+the log and the checks on the Pi. [docs/demo.md](docs/demo.md) says
+what the presenter does on the laptop.
 
 ## Licence
 

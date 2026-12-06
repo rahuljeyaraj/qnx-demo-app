@@ -40,4 +40,7 @@ The first release.
 - The example configuration of the 10BASE-T1S driver for the demo: PLCA
   node ID 1, and the SPI controller's chip select, because the CAN board
   shares SPI0.
+- A guide for the presenter's laptop: the SSH login, `ifconfig` and
+  `ping` on the Pi's 10BASE-T1S interface, and a Wireshark capture
+  through the EVB-LAN8670-USB, also while the node is pulled off the bus.
 - Host tests of the light's frames and state.
