@@ -70,13 +70,16 @@ The points that matter most:
 - `/* */` comments only.
 - `snake_case` names. Non-static symbols start with `light_` (the
   light's frames and state), `ambient_` (the ring's messages and state),
-  `wheel_` (the colour wheel), `can_` (CAN port), `udp_` (UDP port),
-  `sock_` (sockets in an io-sock instance), `disp_` (Screen layer),
-  `ui_` (the screen and its pages), `log_` (log) or `t_` (test harness);
-  everything else is `static`. Macros and enum values are `UPPER_CASE`.
-- The light's frames and state, the ring's messages and state, and the
-  colour wheel are C99 and include no QNX headers, so they build and are
-  tested on any host. The rest of the app is QNX code. Only `src/can.c`
+  `wheel_` (the colour wheel), `gw_` (the gateway page's table, counts
+  and LANE_CMD), `can_` (CAN port), `udp_` (UDP port), `feed_` (the
+  gateway's local feed), `sock_` (sockets in an io-sock instance),
+  `disp_` (Screen layer), `ui_` (the screen and its pages), `log_` (log)
+  or `t_` (test harness); everything else is `static`. Macros and enum
+  values are `UPPER_CASE`.
+- The light's frames and state, the ring's messages and state, the
+  colour wheel, and the gateway page's table, counts and LANE_CMD are
+  C99 and include no QNX headers, so they build and are tested on any
+  host. The rest of the app is QNX code. Only `src/can.c`
   includes `hw/socketcan.h`. Only `src/display.c` and the test tool
   `tools/inject-touch.c` include Screen's headers.
 - Each page of the screen is a file `src/ui_<page>.c`. `pages()` in
@@ -174,7 +177,8 @@ Signed-off-by: Your Name <you@example.com>
 ```
 
 - **Areas:** `app`, `ui`, `display`, `can`, `light`, `udp`, `ambient`,
-  `build`, `config`, `docs`, `ci`, `tests`, `tools`, `import`.
+  `gateway`, `build`, `config`, `docs`, `ci`, `tests`, `tools`,
+  `import`.
 - **Subject:** imperative mood, 72 characters or fewer, no full stop.
 - **Body:** wrapped at 72 columns. It says what was wrong, why this is
   the fix, and how it was tested: on hardware (board, SDP version, BSP
