@@ -175,7 +175,7 @@ names (`/data/demo` by default), and run it as root.
 
 | File | From |
 |---|---|
-| `spi.conf` | The image's `/system/etc/config/spi/spi.conf`, with bus 0 device `dev0` set to SPI mode 0 (`cpha=0`, `cpol=0`) and 8-bit words (`word_width=8`) for the CAN board. Device `dev1`, the 10BASE-T1S board, stays as the image has it. Its driver sets the SPI mode and clock itself |
+| `spi.conf` | The image's `/system/etc/config/spi/spi.conf`, with bus 0 device `dev0` set to SPI mode 0 (`cpha=0`, `cpol=0`) and 8-bit words (`word_width=8`) for the CAN board, and `verbose=2` in `[globals]`. Device `dev1`, the 10BASE-T1S board, stays as the image has it. Its driver sets the SPI mode and clock itself. 2 is the SPI driver's default level, errors only. The image's 5 also logs every transfer to the CAN board, which soon fills the SPI driver's log and pushes its errors out |
 | `plms`, `plmsctrl`, `libplms.so.1` | The QNX SDP: `target/qnx/aarch64le/usr/sbin/plms` and `plmsctrl`, `target/qnx/aarch64le/usr/lib/libplms.so.1`. The image does not have them |
 | `plms.conf` | [config/plms.conf.example](../config/plms.conf.example) |
 | `can.conf` | `config/can.conf.example` of [qnx-t1s-can-gateway](https://github.com/rahuljeyaraj/qnx-t1s-can-gateway) |

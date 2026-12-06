@@ -99,6 +99,8 @@ The first release.
   settings of the EVB-LAN8670-USB, and `tools/plca-bus.ps1` switches
   all three nodes in an order that keeps the mixed bus short.
 - The presenter's guide for the PLCA scene.
+- The demo's `spi.conf` sets the SPI driver's log to errors only
+  (`verbose=2`), so that it keeps them.
 - Host tests of the light's frames and state, the ring's messages and
   state, the colour wheel, the gateway page's table, counts and
   LANE_CMD, and the music stream's packets, jitter buffer and status
