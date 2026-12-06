@@ -43,7 +43,7 @@ The first release.
 - A guide for the presenter's laptop: the SSH login, `ifconfig` and
   `ping` on the Pi's 10BASE-T1S interface, and a Wireshark capture
   through the EVB-LAN8670-USB, also while the node is pulled off the bus.
-- A second page, "Ambient light", with tabs to switch between the pages.
+- A second page, "Ambient", with tabs to switch between the pages.
   A colour wheel and a brightness slider set the colour of the ring on
   the 10BASE-T1S node, with RING_SET over UDP. While a finger drags,
   the newest colour goes out at a steady pace, so a drag cannot flood
@@ -54,12 +54,14 @@ The first release.
   process uses both buses.
 - `inject-touch`, a test tool built with `make tools`, which puts a
   finger on the display so the app can be tried without one.
-- A third page, "Gateway". It shows the routing table of t1s-gateway,
-  read from the gateway's own configuration file (option `-g`), and
-  counts the frames of each route from the copies the gateway sends to
-  its local feed. While the page is shown, the app sends LANE_CMD run
-  on CAN every second, and stop when the page goes, so the lanes of the
-  two nodes run only on this page.
+- A third page, "Gateway". It draws the frames of the two lanes in two
+  rows of cells, one for each way, from the copies t1s-gateway sends to
+  its local feed. It takes the routes from the gateway's own
+  configuration file (option `-g`). A lane whose sender went quiet fills
+  with the gateway's red timeout frames from the middle, where the Pi
+  sits. While the page is shown, the app sends LANE_CMD run on CAN every
+  second, and stop when the page goes, so the lanes of the two nodes run
+  only on this page.
 - The gateway in the example set-up. It runs t1s-gateway as an ordinary
   user, after adding that user to the access list of the BPF device of
   `/alt`. The example configuration of the gateway has the routes of
@@ -82,10 +84,11 @@ The first release.
   buffer and plays them through io-snd with libasound. It counts lost,
   late and duplicate packets and underruns, keeps the buffer level
   against the drift between the two clocks, opens its socket and the
-  sound card again when they fail, logs to slog2 and writes a status
-  file. `tools/music-wav.py` writes test WAV files.
-- A fourth page, "Music", which shows the stream and its counts from
-  music-rx's status file (option `-m`).
+  sound card again when they fail, and logs to slog2. It writes a status
+  file, and a levels file with how loud the last two seconds were.
+  `tools/music-wav.py` writes test WAV files.
+- A fourth page, "Music", which draws the music as a waveform from
+  music-rx's levels file (option `-m`), with a lost packet in red.
 - The example start script starts io-snd with the ReSpeaker HAT's codec,
   `config/io-snd.conf.example`, in place of the system's io-snd, and
   sets its volume. `plms` runs music-rx as an ordinary user.
@@ -105,6 +108,23 @@ The first release.
 - The demo's `spi.conf` sets the SPI driver's log to errors only
   (`verbose=2`), so that it keeps them.
 - Host tests of the light's frames and state, the ring's messages and
-  state, the colour wheel, the gateway page's table, counts and
-  LANE_CMD, and the music stream's packets, jitter buffer and status
-  file.
+  state, the colour wheel, the gateway page's table, counts, lanes and
+  LANE_CMD, the music stream's packets, jitter buffer and status file,
+  the music's levels, and the IMU page's tilt.
+- Large text and few words on every page, for a 7-inch screen seen from
+  a few metres away, with colour to carry the meaning. LVGL's TinyTTF
+  draws the Montserrat font from LVGL's tree at sizes that follow the
+  screen's height. The tabs along the top are "CAN", "Ambient",
+  "Gateway", "Music", "IMU" and "Climate".
+- A fifth page, "IMU", for QNX's thread priorities. Two threads read
+  the IMU driver of qnx-asm330lhh (option `-I`), at priorities 20 and
+  10, on the last core. Each has a dial of the sensor's tilt. "Busy"
+  spins a thread at priority 15 on each core but the first for 10 s.
+  The needle of the thread at 10 stops and turns red, and the one at 20
+  goes on.
+- A sixth page, "Climate", with the temperature and the humidity from
+  the SHT4x driver of qnx-sht4x (option `-H`), as huge numbers in
+  coloured rings.
+- The example start script starts the IMU driver, on the last core at
+  priority 21, and the SHT4x driver. Both attach their paths as root
+  and go on as the app's user.

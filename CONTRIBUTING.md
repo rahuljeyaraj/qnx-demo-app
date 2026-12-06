@@ -70,18 +70,21 @@ The points that matter most:
 - `/* */` comments only.
 - `snake_case` names. Non-static symbols start with `light_` (the
   light's frames and state), `ambient_` (the ring's messages and state),
-  `wheel_` (the colour wheel), `gw_` (the gateway page's table, counts
-  and LANE_CMD), `can_` (CAN port), `udp_` (UDP port), `feed_` (the
-  gateway's local feed), `sock_` (sockets in an io-sock instance),
+  `wheel_` (the colour wheel), `gw_` (the gateway page's table, counts,
+  lanes and LANE_CMD), `can_` (CAN port), `udp_` (UDP port), `feed_`
+  (the gateway's local feed), `sock_` (sockets in an io-sock instance),
   `disp_` (Screen layer), `ui_` (the screen and its pages), `log_` (log),
   `stream_` (the music stream's packets), `jb_` (the jitter buffer of
-  music-rx), `music_status_` (the status file of music-rx) or `t_` (test
-  harness); everything else is `static`. Macros and enum values are
+  music-rx), `music_status_` (the status file of music-rx), `levels_`
+  (the levels file of music-rx), `imu_rd_` (the IMU page's readers),
+  `busy_` (the IMU page's busy job), `tilt_` (the IMU page's tilt),
+  `rht_rd_` (the climate page's reader) or `t_` (test harness);
+  everything else is `static`. Macros and enum values are
   `UPPER_CASE`.
 - The light's frames and state, the ring's messages and state, the
-  colour wheel, the gateway page's table, counts and LANE_CMD, and the
-  music stream, its jitter buffer and its status are C99 and include no
-  QNX headers, so they build and are tested on any host. The rest of the
+  colour wheel, the gateway page's table, counts, lanes and LANE_CMD,
+  the music stream, its jitter buffer, its status and its levels, and
+  the IMU page's tilt are C99 and include no QNX headers, so they build and are tested on any host. The rest of the
   app and music-rx is QNX code. Only `src/can.c` includes
   `hw/socketcan.h`. Only `src/display.c` and the test tool
   `tools/inject-touch.c` include Screen's headers. Only `src/music_rx.c`
@@ -93,7 +96,10 @@ The points that matter most:
 - Sockets are made with `sock_open()`, which takes the io-sock instance,
   never with `SOCK` set for the whole process.
 - Only the UI thread calls LVGL. Other threads hand their results over
-  under a mutex and wake the UI thread with a pulse.
+  under a mutex and wake the UI thread with a pulse. The IMU page's
+  readers are the exception. They keep their results in atomic
+  variables, which the UI thread reads on its timer, so it never waits
+  for a reader that the busy job starves.
 - Frame identifiers, byte values and colours are named macros. No magic
   numbers in code.
 - Functions return `0` or a positive `errno` value.

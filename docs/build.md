@@ -72,24 +72,45 @@ without touching it ([usage.md](usage.md#touches-without-a-finger)).
 
 ## LVGL
 
-The app uses LVGL's core, its software renderer, its widgets and the
-built-in Montserrat fonts. It does not use LVGL's drivers: its own
-Screen layer, `src/display.c`, takes their place. The Makefile leaves
+The app uses LVGL's core, its software renderer, its widgets and its
+TinyTTF font engine. It does not use LVGL's drivers: its own Screen
+layer, `src/display.c`, takes their place. The Makefile leaves
 out LVGL's drivers and its GPU and vendor drawing back ends. The LVGL
 settings that differ from LVGL's defaults are in `src/lv_conf.h`.
+
+The text is drawn from the font file `Montserrat-Medium.ttf` in LVGL's
+tree (`scripts/built_in_font/`). `src/font.S` builds the file into the
+app, and TinyTTF draws it at any size, so each size follows the
+screen's height. The font is under the SIL Open Font License 1.1, in
+`scripts/built_in_font/font_license/Montserrat/OFL.txt` of LVGL.
 
 To move to another LVGL release, check out its tag in `ext/lvgl`, build,
 run the checks in [usage.md](usage.md#checks-on-the-pi), and commit the
 new submodule commit with the release named in the message.
+
+## The drivers' headers
+
+The pages "IMU" and "Climate" read the records of two of our drivers.
+Their public headers are copied into `include/`, unchanged.
+
+| Header | From | Commit |
+|---|---|---|
+| `include/imu.h` | [qnx-asm330lhh](https://github.com/rahuljeyaraj/qnx-asm330lhh) | `5aa1c90` |
+| `include/rht.h` | [qnx-sht4x](https://github.com/rahuljeyaraj/qnx-sht4x) | `8c759ec` |
+
+When a driver changes its header, copy it again and name the commit in
+the message.
 
 ## Run the host tests
 
 The portable part of the app and music-rx is plain C99 and is tested on
 the build machine. It is the light's frames and state in `src/light.c`,
 the ring's messages and state in `src/ambient.c`, the colour wheel in
-`src/wheel.c`, the gateway page's table and counts in `src/gateway.c`,
-the music stream's packets and jitter buffer in `src/stream.c`, and
-music-rx's status file in `src/music_status.c`.
+`src/wheel.c`, the gateway page's table, counts and lanes in
+`src/gateway.c`, the music stream's packets and jitter buffer in
+`src/stream.c`, music-rx's status file in `src/music_status.c`, the
+music page's levels in `src/levels.c`, and the IMU page's tilt in
+`src/tilt.c`.
 
 ```sh
 make check

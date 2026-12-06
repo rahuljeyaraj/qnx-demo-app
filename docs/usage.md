@@ -8,8 +8,9 @@ SPDX-License-Identifier: Apache-2.0
 ## Options
 
 ```
-demo-app [-v] [-c rrggbb] [-d display] [-i interface] [-s prefix]
+demo-app [-vx] [-c rrggbb] [-d display] [-i interface] [-s prefix]
          [-t prefix] [-n address] [-p port] [-g file] [-m file]
+         [-I path] [-H path]
 demo-app -V
 ```
 
@@ -23,13 +24,17 @@ demo-app -V
 | `-n address` | `192.0.2.10` | The IPv4 address of the 10BASE-T1S node |
 | `-p port` | `50010` | The UDP port of the ring on that node |
 | `-g file` | `/data/demo/gateway.conf` | The configuration file of t1s-gateway, for the page "Gateway" |
-| `-m file` | `/dev/shmem/music-rx` | The status file of music-rx, for the page "Music" |
+| `-m file` | `/dev/shmem/music-rx.levels` | The levels file of music-rx, for the page "Music" |
+| `-I path` | `/dev/imu0` | The path of the IMU driver, for the page "IMU" |
+| `-x` | | Take the tilt on the page "IMU" about the sensor's y axis, from x, instead of about its x axis, from y |
+| `-H path` | `/dev/rht0` | The path of the SHT4x driver, for the page "Climate" |
 | `-v` | | Verbose: log every touch and every colour the ring reports too, and write every log message to stderr |
 | `-V` | | Print the version and exit |
 
 SIGTERM, SIGINT and SIGHUP close the window and stop the app. It needs
-no root: the user must be allowed to use Screen and to make sockets in
-the CAN and 10BASE-T1S io-sock instances.
+no root. The user must be allowed to use Screen, to make sockets in the
+CAN and 10BASE-T1S io-sock instances, and to read the paths of `-I` and
+`-H`.
 
 The app makes each socket in the instance its option names. It sets
 `SOCK` for the `socket()` call only, so one process has sockets in both
@@ -38,37 +43,44 @@ app then tries again, as when the instance stops.
 
 ## What the screen shows
 
-The screen has four pages. The tabs at the top right, "CAN light",
-"Ambient light", "Gateway" and "Music", switch between them. The app
-starts on "CAN light".
+The screen has six pages. The tabs along the top, "CAN", "Ambient",
+"Gateway", "Music", "IMU" and "Climate", switch between them. The app
+starts on "CAN".
 
-### CAN light
+The pages are seen from a few metres away, on a 7-inch screen. So they
+carry very little text, all of it large, and colour carries the meaning.
+Red always means that something is missing or late. The text is drawn
+from the Montserrat font at sizes that follow the screen's height, so
+the layout fits any resolution.
 
-| Button | Line under it | When |
+### CAN
+
+A large round button on the left and one huge word on the right.
+
+| Button | Word | When |
 |---|---|---|
-| Lit in the light's colour, with a glow | Light on | The node reports the light on |
-| Grey with a light edge | Light off | The node reports the light off |
-| Dark with a dim edge | No answer from the CAN node | No LIGHT_STATE for 1.5 s, three of the node's reports, or none yet |
-
-A second line says what set the light, from the node's report: a
-command over CAN, such as a tap, or the node's button.
+| Lit in the light's colour, with a glow | "On", in the light's colour | The node reports the light on |
+| Grey | "Off" | The node reports the light off |
+| Dark with a red rim | None | No LIGHT_STATE for 1.5 s, three of the node's reports, or none yet |
 
 A tap on the button sends LIGHT_CMD. A light the node reports as on is
 turned off. Otherwise the light is turned on in the colour of `-c`, also
 when the node is silent. The button shrinks a little while a finger is
-on it, and changes colour only when the node's LIGHT_STATE comes.
+on it, and changes colour only when the node's LIGHT_STATE comes. The
+log says what set the light, from the node's report. That is a command
+over CAN, such as a tap, or the node's button.
 
-### Ambient light
+### Ambient
 
 The page sets the colour of the ring on the 10BASE-T1S node. On the left
-is a colour wheel, with a brightness slider under it. On the right a
-round swatch shows the ring as the node reports it.
+a round swatch shows the ring as the node reports it. In the middle is a
+colour wheel, and at the right edge a tall brightness slider. A right
+hand on the wheel leaves the swatch in view.
 
-| Swatch | Line under it | When |
-|---|---|---|
-| The ring's colour | Ring colour | The node reports a colour from the wheel |
-| The ring's link colour | Ring shows the link | The node reports its link colours: no colour came since it started or since its link last changed |
-| Dark with a dim edge | No answer from the T1S node | No RING_STATE for 1.5 s, or none yet |
+| Swatch | When |
+|---|---|
+| The ring's colour | The node reports a colour from the wheel, or its link colours |
+| Dark with a red rim | No RING_STATE for 1.5 s, or none yet |
 
 A finger on the wheel picks a hue by its direction from the centre and a
 saturation by its distance. A white knob marks the point. The slider
@@ -88,39 +100,50 @@ of `-p`.
 
 ### Gateway
 
-The page shows the routing table of
-[t1s-gateway](https://github.com/rahuljeyaraj/qnx-t1s-can-gateway), the
-gateway between the CAN bus and the 10BASE-T1S bus. The app reads it
-from the gateway's own configuration file, the file of `-g`, when it
-starts. So the page shows the routes the gateway runs. There is one row
-for each route, in the file's order.
+The page draws the frames of the two lanes as they pass through the
+gateway between the CAN bus and the 10BASE-T1S bus,
+[t1s-gateway](https://github.com/rahuljeyaraj/qnx-t1s-can-gateway).
+"T1S" is written on the left in blue, "Pi" in the middle and "CAN" on
+the right in amber. Under them run two rows of 16 cells.
 
-| Column | Meaning |
-|---|---|
-| Route | The route's name |
-| From | The bus the route takes frames from, and their identifier, with the mask and `eff` when the file gives them |
-| To | The buses the route sends the frames to. A route with `id` adds "as" and the new identifier |
-| Timeout | How long the route's source may be quiet before the gateway sends the timeout frame, or "none" |
-| Timeout frame | The bytes of the timeout frame |
-| Frames | The route's frames since the page opened, timeout frames included |
-| Timeout frames | The route's timeout frames since the page opened |
+| Row | Frames | Moves |
+|---|---|---|
+| Top | LANE_T1S (0x150), from the 10BASE-T1S node to the CAN node | Left to right |
+| Bottom | LANE_CAN (0x350), from the CAN node to the 10BASE-T1S node | Right to left |
+
+Each frame is one column of the sender's LED grid. Its colour comes into
+the row at the sender's end, and every cell moves one on. The nodes send
+their columns as waves of one colour each, eight columns from dim to
+bright to dim, so a colour is seen moving from one side to the other.
+A frame carries its column's colour at the full range, 0 to 255 a
+channel. An LED gives out light in proportion to the value, a display
+about in proportion to its square. So the page shows the square root of
+each channel, and the dim columns of a wave look on the screen as they
+do on the grids.
+
+When a node goes quiet, the gateway sends the route's timeout frame in
+its place after 500 ms. That frame is red, with the substitute flag
+set. The row then fills with red from the middle, where the Pi sits,
+one cell every 125 ms, while the sender's half goes dark. The sender's
+name turns red. When the node's frames come again, they push the red
+out.
+
+The frame around the middle three cells is the Pi. It is red when the
+gateway's configuration file cannot be read, and the rows then stay
+dark.
 
 The gateway sends a copy of each frame a route sends to `local` to UDP
-port `local_port` on the loopback address. The page counts these
-copies. It puts each on the first route in the file that sends to
-`local` and matches the frame's identifier, as the gateway picks it. A
-copy whose bytes are the route's timeout frame counts as a timeout frame
-too. A route that does not send to `local` has no counts. The counts
-start at 0 each time the page opens, and change on the screen at most
-four times a second.
+port `local_port` on the loopback address. The app reads the routing
+table from the gateway's own configuration file, the file of `-g`, when
+it starts. It puts each copy on the first route in the file that sends
+to `local` and matches the frame's identifier, as the gateway picks it.
+The rows draw the copies of LANE_T1S and LANE_CAN. A copy whose bytes
+are the route's timeout frame counts as a timeout frame.
 
 The copies arrive in the io-sock instance the gateway started in. The
 app takes them in the instance it started in, which is the one `SOCK`
 names or the main one. So both must start the same way. `plms` and the
 start script start them without `SOCK`.
-
-When the file cannot be read, the page says why instead of showing the
-table.
 
 While the page is shown, the app runs the lanes of the two nodes. It
 sends LANE_CMD run (identifier 0x250, byte 0 is 1) on CAN at once and
@@ -136,31 +159,81 @@ describes LANE_CMD and the lanes.
 
 ### Music
 
-The page shows the music stream that `music-rx` takes from the
-10BASE-T1S bus and plays ([below](#music-over-the-10base-t1s-bus)).
-While the page is shown, the app reads music-rx's status file, the file
-of `-m`, four times a second. The page changes nothing.
+The page draws how loud the music that `music-rx` plays is, as a
+waveform ([below](#music-over-the-10base-t1s-bus)). Each bar is 20 ms of
+music, drawn up and down from a centre line, and the newest is at the
+right. The page shows the last two seconds. A bar's height is the
+square root of the peak, so quiet music still shows. While the page is
+shown, the app reads music-rx's levels file, the file of `-m`, ten times
+a second. The page changes nothing.
 
-| Large line | When |
+| Picture | When |
 |---|---|
-| Playing | A stream plays |
-| Filling the buffer | A stream has started, and music-rx holds back its start, or it ran empty and fills again |
-| Waiting for a stream | music-rx runs, and no stream comes |
-| Sound card not open | A stream comes, and music-rx cannot open the sound card. It tries again every second |
-| Receiver not running | There is no status file, or music-rx last wrote it more than 2 s ago, or it has stopped |
+| Green bars moving to the left | A stream plays |
+| A red bar of full height | A packet was lost, and music-rx played silence in its place |
+| A flat grey line | No stream plays, or music-rx has stopped, or its levels file is missing or more than 1 s old |
 
-| Row | Meaning |
+music-rx's counts of packets, losses and underruns are in its status
+file and its log ([below](#the-status-file)).
+
+### IMU
+
+The page shows QNX's thread priorities at work. Two threads of the app
+read the IMU driver's path, the path of `-I`, each with its own file
+descriptor. One runs at priority 20 and the other at priority 10, both
+round robin. Each has a dial. Its needle shows the sensor's tilt, from
+-90° to 90°, as that thread last read it. The thread's priority is
+written under its dial, 20 in green and 10 in amber.
+
+| Needle | When |
 |---|---|
-| Stream | The stream's sample rate and the sender's address, or "none" |
-| Load on the bus | The stream's bits on the bus in the last half second, with the headers of each frame, and their share of the bus's 10 Mbit/s |
-| Buffered | The music music-rx holds in its jitter buffer |
-| Packets | The stream's packets music-rx took |
-| Lost | Packets that did not come in time to be played |
-| Late | Packets that came after their place was played |
-| Underruns | Times the jitter buffer ran empty |
-| Sound card underruns | Times the sound card ran empty |
+| Green or amber, moving with the sensor | The thread read the sensor in the last 300 ms |
+| Red | The thread has read nothing for 300 ms |
+| Grey | The thread has read nothing yet |
 
-The counts are those of music-rx since it started.
+A tap on "Busy" starts the busy job. That is one thread at priority 15
+on each core but the first, each spinning for 10 s. The button turns
+red and empties as the time runs out. While the job runs, the thread at
+10 gets no time on its core, so its needle stops and turns red. The
+thread at 20 runs above the job, so its needle goes on moving. When the
+job ends, both move again.
+
+Both readers run on the last core only, and so does the IMU driver (the
+start script starts it with `on -C`). So one thread of the job spins on
+their core. The driver runs at priority 21, above the job. It reads the
+sensor and answers each read at the priority of the thread that asks.
+The first core has no thread of the job, so Screen, the touch driver
+and the app's own UI thread go on, and the screen shows what happens.
+QNX runs a thread on one core or on all of them, so each thread of the
+job has a core of its own. A runmask of some of the cores fails with
+EINVAL.
+
+The tilt is taken about the sensor's x axis, from the accelerometer's
+y and z axes, or about its y axis, from x and z, with `-x`. Upside down
+reads as the nearest end, -90° or 90°. Records the driver marks as
+settling are skipped. `include/imu.h` is the driver's public header,
+from [qnx-asm330lhh](https://github.com/rahuljeyaraj/qnx-asm330lhh).
+
+### Climate
+
+The page shows the temperature and the relative humidity from the
+SHT4x driver, the path of `-H`. Each is a huge number in a ring, with
+its unit under it. The temperature ring runs from 0 to 50 °C and the
+humidity ring from 0 to 100 %. While the page is shown, the app reads
+the driver's waiting records twice a second, without blocking, and
+keeps the last. It skips records the driver marks as taken with the
+heater on. `include/rht.h` is the driver's public header, from
+[qnx-sht4x](https://github.com/rahuljeyaraj/qnx-sht4x).
+
+| Temperature ring | From |
+|---|---|
+| Blue | Below 18 °C |
+| Green | 18 °C |
+| Amber | 26 °C |
+| Red | 32 °C |
+
+The humidity ring is cyan. Both show dashes, in grey, before the first
+record and when none came for 5 s.
 
 ## What the Pi runs first
 
@@ -192,12 +265,14 @@ names (`/data/demo` by default), and run it as root.
 | `libmtouch-gt911.so` | Built from qnx-gt911 |
 | `io-snd.conf` | [config/io-snd.conf.example](../config/io-snd.conf.example) |
 | `sndrv-mixer-tlv320aic3104.so` | Built from [qnx-tlv320aic3104](https://github.com/rahuljeyaraj/qnx-tlv320aic3104) |
+| `imu-asm330lhh` | Built from [qnx-asm330lhh](https://github.com/rahuljeyaraj/qnx-asm330lhh) |
+| `rht-sht4x` | Built from [qnx-sht4x](https://github.com/rahuljeyaraj/qnx-sht4x) |
 | `demo-app`, `music-rx` | This repository |
 
-The script does six things, in this order.
+The script does seven things, in this order.
 
 1. It stops `demo-app`, `plms`, `t1s-gateway`, `music-rx`, every mtouch,
-   every io-snd, the io-sock instances `/alt` and `/can`, and the SPI
+   every io-snd, `imu-asm330lhh`, `rht-sht4x`, the io-sock instances `/alt` and `/can`, and the SPI
    driver, so it can be run again on a running Pi. The users of a bus go
    first, then the bus. `plms` goes before the processes it started, or
    it would start them again.
@@ -212,7 +287,13 @@ The script does six things, in this order.
    ([below](#the-sound-card)).
 5. It starts mtouch with the GT911 driver, in place of the system's.
    Only one mtouch can serve Screen.
-6. It starts `demo-app` as an ordinary user.
+6. It starts the IMU driver and the SHT4x driver as root, so they can
+   attach `/dev/imu0` and `/dev/rht0`, and they go on as the app's user
+   (`-U`). The IMU driver runs on the last core only, where the page
+   "IMU" spins its busy job, at priority 21, above that job
+   ([above](#imu)). Its FIFO watermark is 6, so the needles move about
+   50 times a second. The script waits until both paths are there.
+7. It starts `demo-app` as an ordinary user.
 
 It writes what it did to `start-demo.log` in the same directory. When a
 bus or the sound card does not come up, the log says so and the script
@@ -357,6 +438,7 @@ driver's log.
 
 ```
 music-rx [-v] [-t prefix] [-p port] [-D device] [-b ms] [-o file]
+         [-w file]
 music-rx -V
 ```
 
@@ -367,6 +449,7 @@ music-rx -V
 | `-D device` | `plughw:CARD=BCM2711 pcm,DEV=0` | The ALSA PCM device to play on |
 | `-b ms` | `100` | The music to hold before playing, 20 to 1000 ms |
 | `-o file` | `/dev/shmem/music-rx` | The status file, written again twice a second. `-o ""` writes none |
+| `-w file` | `/dev/shmem/music-rx.levels` | The levels file, how loud the last two seconds of music were, written again ten times a second. `-w ""` writes none |
 | `-v` | | Write every log message to stderr as well |
 | `-V` | | Print the version and exit |
 
@@ -377,8 +460,9 @@ It has three threads. The network thread takes each packet from the
 socket and puts it into a jitter buffer in order of its sequence
 number. The play thread takes the music out of the buffer and writes it
 to the sound card with libasound, which waits while the card's buffer
-is full. So the sound card's clock sets the pace. The main thread waits
-for signals and writes the status file. The network and play threads
+is full. So the sound card's clock sets the pace. It also keeps how
+loud each 20 ms of it was. The main thread waits for signals and writes
+the status file and the levels file. The network and play threads
 run at priorities 19 and 20, above ordinary programs such as the app,
 so drawing the screen does not hold them up.
 
@@ -418,7 +502,7 @@ What it does with the stream:
 cat /dev/shmem/music-rx
 ```
 
-Each line is a key and a value. The page "Music" shows them.
+Each line is a key and a value.
 
 | Key | Meaning |
 |---|---|
@@ -438,6 +522,27 @@ Each line is a key and a value. The page "Music" shows them.
 
 The counts are since music-rx started. The file lives in `/dev/shmem`,
 in memory, and is written again in place twice a second.
+
+#### The levels file
+
+```sh
+cat /dev/shmem/music-rx.levels
+```
+
+The page "Music" draws its waveform from this file. music-rx cuts what
+it plays into bins of 20 ms and keeps the peak of each, as the square
+root of its share of full scale, 0 to 100. A bin with silence in place
+of a lost packet is 255. The file holds the last 100 bins, two seconds.
+
+| Key | Meaning |
+|---|---|
+| `state` | music-rx's state, as in the status file |
+| `updated_ms` | When the file was written, in ms of `CLOCK_MONOTONIC` |
+| `seq` | Bins made since music-rx started |
+| `levels` | The bins, oldest first |
+
+It is written again in place ten times a second, and once more with the
+state `stopped` when music-rx ends.
 
 #### The log
 
@@ -753,11 +858,18 @@ lanes: LANE_CMD run, again every second while the page is shown
 | `ring: bad RING_STATE dropped` | A RING_STATE was too short or had a value the message does not allow |
 | `wheel: drag of ...` | A finger lifted from the wheel or the slider. It says how long the drag took, how many colours the wheel gave, how many RING_SETs went out, how many of them the node answered, and the shortest and longest time to an answer |
 | `gateway: 3 routes from ..., copies on port 17221` | The app read the gateway's routing table at start-up |
-| `gateway: ...: ...` | It could not, and why. The page says the same |
+| `gateway: ...: ...` | It could not, and why. The Pi's frame on the page is red |
 | `feed: taking the gateway's copies on 127.0.0.1:17221` | The socket for the copies is open |
 | `feed: 127.0.0.1:17221: ...; trying again` | It could not open that socket. It tries again every second and logs again only when the cause changes |
 | `lanes: LANE_CMD run, ...`, `lanes: LANE_CMD stop` | The page "Gateway" was shown or left |
 | `lanes: LANE_CMD not sent: ...` | A LANE_CMD did not go out. Logged again only when the cause changes |
+| `imu: readers of /dev/imu0 at priorities 20 and 10, runmask 0x8; busy job on runmask 0xe` | The page "IMU" started its readers, on the last core. The busy job will run on the other cores but the first |
+| `imu-high: ...: ...; trying again`, `imu-low: ...` | A reader could not open the IMU driver's path. It tries again every second and logs again only when the cause changes |
+| `imu-high: ...: read: ...; opening it again` | A read failed, for example because the driver stopped |
+| `imu-high: runmask ...: ...` | A reader could not move to its core, and runs on any core |
+| `busy: 3 threads at priority 15 for 10000 ms, runmask 0xe` | Busy was tapped |
+| `busy: ...` | The busy job did not start, and why |
+| `climate: ...: ...: ...` | The SHT4x driver's path could not be opened or read. The app opens it again at the next read, and logs again only when the cause changes |
 | `touch down: ...`, `touch move: ...`, `touch up: ...` | With `-v`: each touch and where it was |
 
 At exit, after a signal, it logs how many taps, reports and bad reports
@@ -771,12 +883,12 @@ Each check says what passes.
 | Check | Passes when |
 |---|---|
 | Start with the node on the bus | Within a second, the button shows the node's light and the log has a `light:` line |
-| Send `0x210#00000000` from a shell (`can-write` of qnx/socketcan) | The node's ring goes off, then the button turns grey and says "Light off" |
+| Send `0x210#00000000` from a shell (`can-write` of qnx/socketcan) | The node's ring goes off, then the button turns grey and the word says "Off" |
 | Send `0x210#0100c8ff` | The ring turns light blue, then the button does too |
 | Tap the button with the light off | The ring turns on in the `-c` colour, then the button does too |
 | Tap it again | The ring goes off, then the button turns grey |
-| Press the node's button | The ring turns over and the screen follows, with "Set by the node's button" |
-| Unplug the node from the bus | After 1.5 s the screen says "No answer from the CAN node"; a tap changes nothing on the screen |
+| Press the node's button | The ring turns over and the screen follows. The log's `light:` line says the node's button set it |
+| Unplug the node from the bus | After 1.5 s the button goes dark with a red rim and the word goes. A tap changes nothing on the screen |
 | Plug it back in | Within a second the button shows the light again |
 
 The checks of the ambient light need the 10BASE-T1S node on the bus.
@@ -784,14 +896,14 @@ The checks of the ambient light need the 10BASE-T1S node on the bus.
 
 | Check | Passes when |
 |---|---|
-| Tap the tab "Ambient light" | The page shows, and the log has `page: Ambient light`. Within a second the swatch shows the ring as the node reports it |
+| Tap the tab "Ambient" | The page shows, and the log has `page: Ambient`. Within a second the swatch shows the ring as the node reports it |
 | Drag a finger around the wheel | The ring follows the finger, and the swatch follows the ring. When the finger lifts, the log has a `wheel:` line with as many RING_SETs answered as sent |
 | Slide the brightness down | The ring dims, then the swatch does |
 | From the laptop, `python tools/ring.py set 00ff00` | The ring turns green, and within a second the swatch does too |
-| `python tools/ring.py link` | The ring shows its link colour, and the swatch says "Ring shows the link" |
-| On the node's console, `stop` | The ring turns red. After 1.5 s the screen says "No answer from the T1S node" |
+| `python tools/ring.py link` | The ring shows its link colour, and the swatch does too |
+| On the node's console, `stop` | The ring turns red. After 1.5 s the swatch goes dark with a red rim |
 | Then `start` | Within a second of the link coming up, the swatch shows the link colour |
-| Tap the tab "CAN light" | The light's page shows as before, and a tap on its button still works |
+| Tap the tab "CAN" | The light's page shows as before, and a tap on its button still works |
 
 The checks of the gateway need both nodes and the gateway running.
 `can-read` and `can-write` come from qnx/socketcan and run with
@@ -801,12 +913,12 @@ node's `s` does the same on its USB serial port.
 
 | Check | Passes when |
 |---|---|
-| Tap the tab "Gateway" | The page shows the three routes of `gateway.conf`. The log has `page: Gateway` and `lanes: LANE_CMD run, ...`. Within a second both grids fill with colours, and the counts of `lane_to_can` and `lane_to_t1s` go up by about eight a second and `lane_cmd` by one |
+| Tap the tab "Gateway" | The page shows. The log has `page: Gateway` and `lanes: LANE_CMD run, ...`. Within a second both grids fill with waves, and the same waves move along both rows of the page, the top one to the right and the bottom one to the left |
 | `can-read` on 0x150 and 0x350 for a minute | Both come every 125 ms with sequence numbers one apart |
 | After some minutes, `lanes` on the 10BASE-T1S node and `s` on the CAN node | `lost 0` on both. The counts of LANE_T1S and LANE_CAN each node sent and took agree |
-| On the 10BASE-T1S node's console, `stop` | Within about half a second, `lane_to_can` counts one timeout frame and the CAN node's half of the picture fills with red, one column per lane step |
+| On the 10BASE-T1S node's console, `stop` | Within about half a second, the CAN node's half of the picture fills with red, one column per lane step. On the page, "T1S" turns red, and the top row fills with red from the Pi while its left half goes dark |
 | Then `start` | Within a second of the link coming up the node's columns cross again and push the red out |
-| Tap the tab "CAN light" | The log has `lanes: LANE_CMD stop`. Both grids go dark. Half a second later the gateway sends the timeout frame of each lane once. Each node counts it under "while stopped" |
+| Tap the tab "CAN" | The log has `lanes: LANE_CMD stop`. Both grids go dark. Half a second later the gateway sends the timeout frame of each lane once. Each node counts it under "while stopped" |
 | `kill -HUP` the gateway's process | Its log (`slog2info -b t1s_gateway`) has the counters of each bus and route since the last start or SIGHUP, with `self 0`. So the gateway did not take its own frames back. It then reads its file again and starts the counters afresh |
 
 The checks of the 10BASE-T1S bus, with the three nodes on it, run as
@@ -857,11 +969,25 @@ py -3 tools/music-wav.py -k tone -r 44100 tone44.wav
 | Copy `tone48.wav` to the Pi and play it with `aplay -D "plughw:CARD=BCM2711 pcm,DEV=0"` while music-rx waits | The tone plays from the HAT. music-rx keeps waiting |
 | `py -3 tools/music-send.py tone48.wav` | The log has the lines of a stream's start, a line of counts every 10 s, then `ended by the sender` and the stream's counts with `0 lost, 0 late`. The tone plays all through |
 | The same with `tone44.wav` | The same at 44100 Hz |
-| Tap the tab "Music" while a stream plays | The large line says "Playing", the load is about 1660 kbit/s, and the counts go up |
+| Tap the tab "Music" while a stream plays | Green bars move in from the right. `cat /dev/shmem/music-rx` shows `state playing`, `kbit_s` about 1660, and counts that go up |
+| Stop the sender with Ctrl+C | Within a second the bars give way to a flat grey line |
 | `py -3 tools/music-send.py --loop track.wav` for 10 minutes, with the page "Gateway" shown | No underruns. A few lost packets at most, each one counted in `rx_fcs_err` or `rx_incomplete` of `SOCK=/alt sysctl hw.lan865x.stats`. The lanes keep their 125 ms and the pings their replies |
 | `/data/demo/chip-reset.sh 3` while a stream plays | The music stops. The log has `no packet for 2000 ms; stopped`, then `back after a gap, ... packets lost`. The music comes back |
 | As root, `kill -9` the process of `/alt` while a stream plays | The log has `net: recvfrom: ...; opening the socket again`, then `net: listening on UDP port 50020 in /alt`. The music comes back |
 | `kill -HUP` music-rx's process | The log has its counts since it started |
+
+The checks of the sensors need the IMU and the SHT4x on the Pi's I2C
+bus, and their drivers started by the start script.
+
+| Check | Passes when |
+|---|---|
+| Tap the tab "IMU" | Both needles stand at the sensor's tilt, in green and amber. Tilting the sensor moves both together |
+| Tap "Busy", and tilt the sensor while it is red | The button empties over 10 s. The amber needle (10) turns red and stops. The green needle (20) goes on following the sensor. The log has `busy: 3 threads at priority 15 ...` |
+| When the button is grey again | Both needles follow the sensor again, in their own colours |
+| `sudo pidin -p imu-asm330lhh` | The driver's thread that reads the sensor shows priority 21 |
+| Tap the tab "Climate" | The room's temperature and humidity show within a second, in the colours of the page "Climate" ([above](#climate)) |
+| Breathe on the sensor | Both numbers rise within a few seconds |
+| As root, stop `rht-sht4x` | Within 5 s both numbers turn to grey dashes |
 | Two senders at once, the second started a few seconds after the first | The first plays. The log has `packet of another stream ... dropped`. When the first ends, the second takes over within 250 ms |
 
 ## Touches without a finger
@@ -878,13 +1004,15 @@ inject-touch [-d display] [-i ms] x,y [x,y ...]
 The finger goes down at the first point, moves through the others, one
 every `-i` milliseconds (default 20), and lifts at the last. One point
 is a tap. Points are in the display's pixels. For example, on a
-1920x1080 display, this taps the tab "Ambient light", then drags across
-the wheel from red to cyan, then taps the tab "Gateway":
+1920x1080 display, this taps the tab "Ambient", then drags across the
+wheel from red to cyan, then taps the tab "Gateway":
 
 ```sh
-inject-touch 1376,93
-inject-touch -i 10 633,300 633,400 633,500 633,600 633,700
-inject-touch 1610,93
+inject-touch 480,60
+inject-touch -i 10 1190,260 1190,420 1190,600 1190,780 1190,940
+inject-touch 800,60
 ```
 
-The tabs "CAN light" and "Music" are at 1134,93 and 1786,93.
+The tabs share the top's width. On that display "CAN", "Music", "IMU"
+and "Climate" are at 160,60, 1120,60, 1440,60 and 1760,60, and the
+button "Busy" is at 960,980.

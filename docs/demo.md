@@ -50,7 +50,10 @@ Do these once, at the place of the demo.
    console, type `grid check`. It shows white at the top left, red
    along the top and blue down the left side. If it does not, type
    `grid`. The grid shows its chain pattern, and the node says how to
-   read it and set the layout with `grid <corner> <way> [serp]`.
+   read it and set the layout with `grid <corner> <way> [serp]`. When
+   the picture is right but turned, `grid rot` turns it a quarter turn
+   clockwise, `grid rot ccw` a quarter turn the other way, and
+   `grid rot 180` half round. Each one saves the new layout.
    `grid off` goes back to the lanes. The READMEs of t1s-node-esp32s3
    and can-node-rp2350 describe the command.
 2. Pick the track. Pick a piece the demo may play in public. Convert it
@@ -74,7 +77,7 @@ Do these before each take, the rehearsals too.
    sudo sh /data/demo/start-demo.sh
    ```
    It starts everything afresh ([usage.md](usage.md#what-the-pi-runs-first)).
-   The app shows "CAN light", and the lanes stand still. `plms` starts a
+   The app shows "CAN", and the lanes stand still. `plms` starts a
    crashed component again at most five times in one run, so a new run
    gives the crash scene all its tries back.
 2. If the CAN node's ring is lit, tap the screen's button once. The ring
@@ -94,9 +97,10 @@ Only the Pi, its touch screen and the CAN node are in view. The CAN
 board on the Pi runs QNX's own driver, `can-mcp25xxfd`.
 
 1. Tap the round button on the screen. The CAN node's ring turns on,
-   then the button lights up in the ring's colour.
+   then the button lights up in the ring's colour, and "On" shows next
+   to it.
 2. Press the button on the CAN node. The ring turns off, then the
-   screen's button turns grey and says "Set by the node's button".
+   screen's button turns grey, and "Off" shows next to it.
 
 Say that the screen changes only when the node reports its light over
 CAN. A tap sends a command, and the node's report comes back. So the
@@ -211,16 +215,16 @@ The touch screen sets the colour of the ring on the 10BASE-T1S node. The
 app sends each colour in a UDP message over the 10BASE-T1S bus, through
 our driver in the io-sock instance `/alt`.
 
-1. Tap "Ambient light" at the top right of the touch screen.
+1. Tap "Ambient" at the top of the touch screen.
 2. Drag a finger around the colour wheel. The node's ring follows the
    finger.
-3. Slide the brightness under the wheel down and up again. The ring dims
-   and brightens.
+3. Slide the brightness bar at the right edge down and up again. The
+   ring dims and brightens.
 
-The round swatch on the right shows the colour the node reports back,
+The round swatch on the left shows the colour the node reports back,
 not the one the finger picked. So it shows that each colour arrived.
-When the node is off the bus, the swatch turns dark and says "No answer
-from the T1S node".
+The hand on the wheel does not hide it. When the node is off the bus,
+the swatch turns dark, with a red rim.
 
 In Wireshark, the display filter `udp.port == 50010` shows the messages
 while the finger drags. Each colour is a UDP message from 192.0.2.1 to
@@ -233,20 +237,21 @@ The two grids of pixels stand side by side and make one picture, 16
 pixels wide and 8 high. The 10BASE-T1S node's grid is on the left, the
 CAN node's grid on the right. The gateway on the Pi joins the two buses.
 
-1. Tap "Gateway" at the top right of the touch screen. The page shows
-   the gateway's routing table, and both grids light up.
+1. Tap "Gateway" at the top of the touch screen. Both grids light up.
 2. The top three rows flow from left to right. The colours come from the
    10BASE-T1S node and cross to the CAN node. The bottom three rows flow
    from right to left, from the CAN node to the 10BASE-T1S node. Each
-   column that crosses the middle is one CAN frame, which the gateway
-   passed from one bus to the other.
-3. The counts on the page go up as the frames pass. `lane_cmd` is the
-   command that runs the lanes, which the app sends every second while
-   the page is shown.
+   colour comes as a wave, dim, then bright, then dim, so it can be
+   followed from one grid to the other. Each column that crosses the
+   middle is one CAN frame, which the gateway passed from one bus to
+   the other.
+3. The page shows the same frames. "T1S" is on the left, "CAN" on the
+   right, and the Pi in the middle. The top row carries the frames to
+   CAN and the bottom row the frames to 10BASE-T1S, with the same waves
+   as the grids.
 
-Say that the table on the page is all the gateway does. It forwards each
-frame by a fixed route and decides nothing. The nodes talk to each
-other.
+Say that the gateway forwards each frame by a fixed route from its
+configuration file, and decides nothing. The nodes talk to each other.
 
 ### Pull the 10BASE-T1S node
 
@@ -254,8 +259,8 @@ other.
 2. Within half a second the top rows of the CAN node's half fill with
    red, one column at a time from the middle. The node's frames stopped
    coming, so the gateway sent one fixed frame in their place. It is the
-   route's timeout frame, and it is red. On the page, the timeout frames
-   of `lane_to_can` go up by one.
+   route's timeout frame, and it is red. On the page, "T1S" turns red,
+   and the top row fills with red from the Pi.
 3. Plug the wires back in. New colours cross the middle again and push
    the red out.
 
@@ -342,16 +347,16 @@ The same two wires that carry the lights and the gateway's frames also
 carry a stream of music. The Pi plays it through io-snd and our
 TLV320AIC3104 codec driver, on the ReSpeaker HAT's speaker.
 
-1. Tap "Music" at the top right of the touch screen. The page says
-   "Waiting for a stream".
+1. Tap "Music" at the top of the touch screen. The page shows a flat
+   grey line.
 2. In a terminal on the laptop, in the clone's folder:
    ```sh
    py -3 tools/music-send.py --loop track.wav
    ```
-   The speaker plays the track. The page says "Playing", from
-   192.0.2.2, the laptop's EVB. The load on the bus is about a sixth of
-   its 10 Mbit/s. "Underruns" stays at 0, and "Lost" at 0 or a few
-   packets, each played as a moment of silence.
+   The speaker plays the track, and green bars move across the page
+   with its loudness. A lost packet, played as a moment of silence,
+   shows as a red bar. The stream takes about a sixth of the bus's
+   10 Mbit/s.
 3. Tap "Gateway". The lanes flow while the music plays on. Both share
    the bus.
 4. Ctrl+C in the laptop's terminal stops the music at once.
