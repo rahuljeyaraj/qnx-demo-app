@@ -177,8 +177,8 @@ Signed-off-by: Your Name <you@example.com>
 ```
 
 - **Areas:** `app`, `ui`, `display`, `can`, `light`, `udp`, `ambient`,
-  `gateway`, `build`, `config`, `docs`, `ci`, `tests`, `tools`,
-  `import`.
+  `gateway`, `music`, `build`, `config`, `docs`, `ci`, `tests`,
+  `tools`, `import`.
 - **Subject:** imperative mood, 72 characters or fewer, no full stop.
 - **Body:** wrapped at 72 columns. It says what was wrong, why this is
   the fix, and how it was tested: on hardware (board, SDP version, BSP
