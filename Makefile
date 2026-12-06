@@ -40,7 +40,7 @@ VERSION	:= $(shell sed -n 's/^.*APP_VERSION "\(.*\)".*$$/\1/p' src/version.h)
 #   PORT  portable C99 (the light); only standard C headers, also built
 #         by the host tests
 #   LV    LVGL itself, with its own warnings left to LVGL
-APP_SRCS = src/main.c src/display.c src/ui.c src/can.c src/log.c
+APP_SRCS = src/main.c src/display.c src/ui.c src/can.c src/sock.c src/log.c
 PORT_SRCS = src/light.c
 
 # LVGL's headers are system headers here, so that our warnings flags do

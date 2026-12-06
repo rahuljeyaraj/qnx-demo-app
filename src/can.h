@@ -14,8 +14,8 @@
  * reader, and a lost interface cannot stop the screen. Each side opens
  * its socket again when the interface or its io-sock instance comes back.
  *
- * The sockets are made in the io-sock instance named by the SOCK
- * environment variable, as for any socket of the process.
+ * The sockets are made in the io-sock instance given to can_start(),
+ * with sock_open().
  *
  * QNX only: the one file that includes hw/socketcan.h is can.c.
  */
@@ -30,7 +30,8 @@
 /* Classic CAN carries at most 8 data bytes. */
 #define CAN_DATA_MAX 8
 
-int can_start(const char *ifname, uint32_t rx_id, int coid, int pulse_code);
+int can_start(const char *prefix, const char *ifname, uint32_t rx_id, int coid,
+    int pulse_code);
 bool can_take(uint8_t data[CAN_DATA_MAX], size_t *len);
 int can_send(uint32_t id, const uint8_t *data, size_t len);
 

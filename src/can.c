@@ -21,6 +21,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <hw/socketcan.h>
+#include <limits.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -29,11 +30,13 @@
 
 #include "can.h"
 #include "log.h"
+#include "sock.h"
 
 /* Seconds between tries to open the reader's socket again. */
 #define REOPEN_S 1
 
 /* Set by can_start(), then read only. */
+static char can_prefix[PATH_MAX];
 static char can_if[IFNAMSIZ];
 static uint32_t can_rx_id;
 static int can_coid;
@@ -57,10 +60,10 @@ fatal_error(int error)
 }
 
 /*
- * Opens a raw socket on can_if. With rx, it receives only classic data
- * frames with 11-bit identifier can_rx_id; without, it receives nothing.
- * With nonblock, reads and writes never block. Returns the descriptor, or
- * -1 with errno set.
+ * Opens a raw socket on can_if, in the io-sock instance can_prefix. With
+ * rx, it receives only classic data frames with 11-bit identifier
+ * can_rx_id; without, it receives nothing. With nonblock, reads and
+ * writes never block. Returns the descriptor, or -1 with errno set.
  */
 static int
 open_socket(bool rx, bool nonblock)
@@ -70,7 +73,7 @@ open_socket(bool rx, bool nonblock)
 	struct ifreq ifr;
 	int error, flags, s;
 
-	s = socket(PF_CAN, SOCK_RAW, CAN_RAW);
+	s = sock_open(can_prefix, PF_CAN, SOCK_RAW, CAN_RAW);
 	if (s == -1)
 		return (-1);
 	memset(&ifr, 0, sizeof(ifr));
@@ -177,16 +180,21 @@ reader(void *arg)
 }
 
 /*
- * Starts the reader thread for frames with identifier rx_id on ifname.
- * It sends a pulse with pulse_code on coid for each frame. Returns 0 or
- * an errno value. Called once, from main().
+ * Starts the reader thread for frames with identifier rx_id on ifname,
+ * in the io-sock instance with prefix prefix ("" for the process's own,
+ * see sock_open()). It sends a pulse with pulse_code on coid for each
+ * frame. Returns 0 or an errno value. Called once, from main().
  */
 int
-can_start(const char *ifname, uint32_t rx_id, int coid, int pulse_code)
+can_start(const char *prefix, const char *ifname, uint32_t rx_id, int coid,
+    int pulse_code)
 {
 	pthread_t tid;
 	int error;
 
+	if (strlcpy(can_prefix, prefix, sizeof(can_prefix)) >=
+	    sizeof(can_prefix))
+		return (ENAMETOOLONG);
 	strlcpy(can_if, ifname, sizeof(can_if));
 	can_rx_id = rx_id;
 	can_coid = coid;

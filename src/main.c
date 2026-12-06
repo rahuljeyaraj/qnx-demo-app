@@ -226,7 +226,7 @@ arm(struct app *a, uint32_t ms)
  * the cause.
  */
 static int
-start(struct app *a, int display, const char *ifname)
+start(struct app *a, int display, const char *ifname, const char *sock)
 {
 	struct sigevent sev;
 	pthread_t tid;
@@ -280,7 +280,7 @@ start(struct app *a, int display, const char *ifname)
 		log_msg(LOG_ERROR, "screen: %s", strerror(error));
 		return (error);
 	}
-	error = can_start(ifname, FRAME_LIGHT_STATE, a->coid, PULSE_CAN);
+	error = can_start(sock, ifname, FRAME_LIGHT_STATE, a->coid, PULSE_CAN);
 	if (error != 0) {
 		log_msg(LOG_ERROR, "can: %s", strerror(error));
 		return (error);
@@ -335,15 +335,6 @@ main(int argc, char *argv[])
 	if (optind != argc)
 		usage();
 
-	/*
-	 * The process's only sockets are CAN sockets, so the whole process
-	 * uses the CAN interface's io-sock instance.
-	 */
-	if (sock[0] != '\0' && setenv("SOCK", sock, 1) != 0) {
-		perror("demo-app: setenv");
-		return (1);
-	}
-
 	log_open("demo-app", verbose);
 	log_msg(LOG_INFO, "demo-app %s: %s in %s, colour %06lx", APP_VERSION,
 	    ifname, sock[0] != '\0' ? sock : "the default io-sock", v);
@@ -351,7 +342,7 @@ main(int argc, char *argv[])
 	rgb.g = (uint8_t)(v >> 8);
 	rgb.b = (uint8_t)v;
 	light_init(&app.light, rgb, SILENT_MS);
-	if (start(&app, display, ifname) != 0)
+	if (start(&app, display, ifname, sock) != 0)
 		return (1);
 
 	for (;;) {

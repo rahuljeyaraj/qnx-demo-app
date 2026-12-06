@@ -69,13 +69,16 @@ The points that matter most:
   brace on its own line. `return (x);`.
 - `/* */` comments only.
 - `snake_case` names. Non-static symbols start with `light_` (the
-  light's frames and state), `can_` (CAN port), `disp_` (Screen layer),
-  `ui_` (the screen), `log_` (log) or `t_` (test harness); everything
-  else is `static`. Macros and enum values are `UPPER_CASE`.
+  light's frames and state), `can_` (CAN port), `sock_` (sockets in an
+  io-sock instance), `disp_` (Screen layer), `ui_` (the screen), `log_`
+  (log) or `t_` (test harness); everything else is `static`. Macros and
+  enum values are `UPPER_CASE`.
 - The light's frames and state are C99 and include no QNX headers, so
   they build and are tested on any host. The rest of the app is QNX
   code. Only `src/can.c` includes `hw/socketcan.h`, and only
   `src/display.c` includes Screen's headers.
+- Sockets are made with `sock_open()`, which takes the io-sock instance,
+  never with `SOCK` set for the whole process.
 - Only the UI thread calls LVGL. Other threads hand their results over
   under a mutex and wake the UI thread with a pulse.
 - Frame identifiers, byte values and colours are named macros. No magic
