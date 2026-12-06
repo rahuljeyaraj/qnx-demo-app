@@ -8,16 +8,19 @@
  * light on a CAN node on and off and shows it as the node reports it.
  * Another sets the colour of the ring on a 10BASE-T1S node from a colour
  * wheel, and shows that ring as the node reports it. The third shows the
- * routing table of the gateway between the two buses, and runs the lanes
- * of the two nodes while it is shown. The fourth shows the music stream
- * that music-rx plays, from music-rx's status file.
+ * frames that the gateway passes between the two buses, and runs the
+ * lanes of the two nodes while it is shown. The fourth shows the music
+ * that music-rx plays, as a waveform from music-rx's levels file. The
+ * fifth is QNX's priority demo: two readers of the IMU at different
+ * priorities, and a busy job between them. The sixth shows the
+ * temperature and the humidity.
  *
  * One UI thread owns LVGL, the Screen window and the UDP sockets. It
  * waits in one MsgReceivePulse() for six pulses: Screen has events, the
  * CAN reader took a frame, a UDP message waits, a copy from the gateway
  * waits, the timer for the next job ran out, and a signal came. The CAN
- * reader and the signal catcher are threads of their own, so a blocking
- * call there never stops the screen.
+ * reader, the IMU's two readers and the signal catcher are threads of
+ * their own, so a blocking call there never stops the screen.
  */
 
 /*
@@ -27,11 +30,12 @@
 /* clang-format off */
 #ifdef __USAGE
 %C - touch screen app of the demo: a light on a CAN node, the ring of a
-     10BASE-T1S node, the routing table of the gateway between them, and
-     the music stream on the 10BASE-T1S bus
+     10BASE-T1S node, the frames of the gateway between them, the music
+     stream on the 10BASE-T1S bus, QNX thread priorities with the IMU, and the
+     temperature and humidity
 
-%C [-v] [-c rrggbb] [-d display] [-i interface] [-s prefix] [-t prefix]
-   [-n address] [-p port] [-g file] [-m file]
+%C [-vx] [-c rrggbb] [-d display] [-i interface] [-s prefix] [-t prefix]
+   [-n address] [-p port] [-g file] [-m file] [-I path] [-H path]
 %C -V
 
 Options:
@@ -49,12 +53,17 @@ Options:
               192.0.2.10).
  -p port      The UDP port of the ring on that node (default 50010).
  -g file      The configuration file of t1s-gateway, for the gateway
-              page (default /data/demo/gateway.conf). The page shows its
-              routes, and counts the copies of frames the gateway sends
-              to its local_port, in the io-sock instance the app started
-              in.
- -m file      The status file of music-rx, for the music page (default
-              /dev/shmem/music-rx).
+              page (default /data/demo/gateway.conf). The page draws the
+              copies of frames the gateway sends to its local_port, in
+              the io-sock instance the app started in.
+ -m file      The levels file of music-rx, for the music page (default
+              /dev/shmem/music-rx.levels).
+ -I path      The path of the IMU driver, for the IMU page (default
+              /dev/imu0).
+ -x           Take the tilt on the IMU page about the y axis of the
+              sensor, from x, instead of about x, from y.
+ -H path      The path of the SHT4x driver, for the climate page (default
+              /dev/rht0).
  -v           Verbose: log every touch and every report of the ring too,
               and write every log message to stderr as well as to slog2
               (slog2info -b demo_app).
@@ -68,6 +77,7 @@ start-up.
 /* clang-format on */
 
 #include <sys/neutrino.h>
+#include <sys/syspage.h>
 
 #include <errno.h>
 #include <fcntl.h>
@@ -83,20 +93,25 @@ start-up.
 #include <unistd.h>
 
 #include "ambient.h"
+#include "busy.h"
 #include "can.h"
 #include "display.h"
 #include "feed.h"
 #include "frames.h"
 #include "gateway.h"
+#include "imu_rd.h"
+#include "levels.h"
 #include "light.h"
 #include "log.h"
 #include "lvgl.h"
-#include "music_status.h"
+#include "rht_rd.h"
 #include "ring_msgs.h"
 #include "udp.h"
 #include "ui.h"
 #include "ui_ambient.h"
+#include "ui_climate.h"
 #include "ui_gateway.h"
+#include "ui_imu.h"
 #include "ui_light.h"
 #include "ui_music.h"
 #include "version.h"
@@ -121,19 +136,35 @@ start-up.
 #define RING_GAP_MS    40
 #define RING_POLL_MS   500
 #define RING_SILENT_MS 1500
-/* The gateway page's counts are drawn at most this often. */
-#define GW_DRAW_MS 250
 /* The gateway takes a file of at most 64 KiB. */
 #define GW_CONF_MAX 65536
 /* A datagram of the gateway's feed: one Ethernet frame at most. */
 #define FEED_MAX 1500
 /*
- * The music page reads music-rx's status file this often while it is
- * shown. music-rx writes it twice a second, so a file older than
+ * The music page reads music-rx's levels file this often while it is
+ * shown. music-rx writes it ten times a second, so a file older than
  * MUSIC_STALE_MS means music-rx is not running.
  */
-#define MUSIC_DRAW_MS  250
-#define MUSIC_STALE_MS 2000
+#define MUSIC_DRAW_MS  100
+#define MUSIC_STALE_MS 1000
+/*
+ * The IMU page: the readers' priorities, the busy job's priority between
+ * them and how long it runs. A reader that has not read for IMU_STALE_MS
+ * is starved; the driver gives about 50 tilts a second.
+ */
+#define PRIO_HIGH    20
+#define PRIO_LOW     10
+#define PRIO_BUSY    15
+#define BUSY_MS	     10000
+#define IMU_DRAW_MS  40
+#define IMU_STALE_MS 300
+/*
+ * The climate page reads the driver this often while it is shown. The
+ * driver measures once a second, so CLIMATE_STALE_MS without a reading
+ * means it stopped.
+ */
+#define CLIMATE_DRAW_MS	 500
+#define CLIMATE_STALE_MS 5000
 /* The loop wakes at least this often, to notice a silent node. */
 #define TICK_MS		 100
 
@@ -143,7 +174,9 @@ start-up.
 #define DEFAULT_T1S_SOCK "/alt"
 #define DEFAULT_NODE	 "192.0.2.10"
 #define DEFAULT_GW_CONF	 "/data/demo/gateway.conf"
-#define DEFAULT_MUSIC	 "/dev/shmem/music-rx"
+#define DEFAULT_MUSIC	 "/dev/shmem/music-rx.levels"
+#define DEFAULT_IMU	 "/dev/imu0"
+#define DEFAULT_RHT	 "/dev/rht0"
 #define PORT_MAX	 65535
 
 	struct app {
@@ -158,16 +191,27 @@ start-up.
 	/* The gateway page. */
 	struct gw_table gw;
 	struct gw_lanes lanes;
+	struct gw_lane to_can; /* the top lane, from the 10BASE-T1S node */
+	struct gw_lane to_t1s; /* the bottom lane, from the CAN node */
 	bool gw_shown;
-	bool gw_changed;      /* counts changed since they were drawn */
-	uint64_t gw_drawn_ms; /* when they were drawn */
-	uint32_t lane_cmds;   /* LANE_CMD frames sent */
-	int lane_error;	      /* the cause of the last that did not go */
+	bool gw_changed;    /* the lanes changed since they were drawn */
+	uint32_t lane_cmds; /* LANE_CMD frames sent */
+	int lane_error;	    /* the cause of the last that did not go */
 
 	/* The music page. */
-	const char *music_path; /* music-rx's status file */
+	const char *music_path; /* music-rx's levels file */
 	bool music_shown;
 	uint64_t music_drawn_ms; /* when the page was drawn */
+
+	/* The IMU page. */
+	bool imu_shown;
+	uint64_t imu_drawn_ms;
+	uint32_t busy_mask; /* the cores of the busy job */
+	uint32_t imu_mask;  /* the core of the IMU's readers, the last */
+
+	/* The climate page. */
+	bool climate_shown;
+	uint64_t climate_drawn_ms;
 };
 
 /* The settings from the command line. */
@@ -180,6 +224,9 @@ struct opts {
 	uint16_t port;
 	const char *gw_conf;
 	const char *music;
+	const char *imu;
+	const char *rht;
+	bool across_x;
 };
 
 static uint64_t
@@ -195,9 +242,10 @@ static void
 usage(void)
 {
 	fprintf(stderr,
-	    "usage: demo-app [-v] [-c rrggbb] [-d display] [-i interface] "
+	    "usage: demo-app [-vx] [-c rrggbb] [-d display] [-i interface] "
 	    "[-s prefix] [-t prefix]\n"
-	    "                [-n address] [-p port] [-g file] [-m file]\n"
+	    "                [-n address] [-p port] [-g file] [-m file] "
+	    "[-I path] [-H path]\n"
 	    "       demo-app -V\n");
 	exit(1);
 }
@@ -377,7 +425,7 @@ udp_pulse(struct app *a)
 
 /*
  * The gateway page was shown or left. It runs the lanes while it is
- * shown, and counts the frames from when it opens.
+ * shown, and starts with empty lanes and counts.
  */
 static void
 gateway_page(void *arg, bool shown)
@@ -391,9 +439,24 @@ gateway_page(void *arg, bool shown)
 	if (!shown)
 		return;
 	gw_clear_counts(&a->gw);
-	ui_gateway_show(&a->gw);
+	gw_lane_init(&a->to_can);
+	gw_lane_init(&a->to_t1s);
+	ui_gateway_show(&a->to_can, &a->to_t1s);
 	a->gw_changed = false;
-	a->gw_drawn_ms = now_ms();
+}
+
+/* A frame of the gateway's feed: a column of a lane, or another frame. */
+static void
+gateway_frame(void *arg, uint32_t id, const uint8_t *data, size_t len)
+{
+	struct app *a = arg;
+
+	if (id == FRAME_LANE_T1S &&
+	    gw_lane_column(&a->to_can, data, len, now_ms()))
+		a->gw_changed = true;
+	else if (id == FRAME_LANE_CAN &&
+	    gw_lane_column(&a->to_t1s, data, len, now_ms()))
+		a->gw_changed = true;
 }
 
 /*
@@ -428,41 +491,44 @@ feed_pulse(struct app *a)
 	size_t len;
 
 	while (feed_take(m, sizeof(m), &len))
-		if (gw_feed(&a->gw, m, len))
-			a->gw_changed = true;
+		gw_feed(&a->gw, m, len);
 }
 
 /*
- * Draws the gateway page's counts when they changed and the page is
- * shown, at most every GW_DRAW_MS. Returns the milliseconds until it
- * should be called again.
+ * Runs the lanes' substitute fill, and draws the lanes when they changed
+ * and the page is shown. Returns the milliseconds until it should be
+ * called again.
  */
 static uint32_t
 gateway_draw(struct app *a)
 {
+	uint32_t wait, w2;
 	uint64_t now;
 
-	if (!a->gw_shown || !a->gw_changed)
+	if (!a->gw_shown)
 		return (UINT32_MAX);
 	now = now_ms();
-	if (now - a->gw_drawn_ms < GW_DRAW_MS)
-		return ((uint32_t)(a->gw_drawn_ms + GW_DRAW_MS - now));
-	ui_gateway_show(&a->gw);
-	a->gw_changed = false;
-	a->gw_drawn_ms = now;
-	return (UINT32_MAX);
+	if (gw_lane_tick(&a->to_can, now, &wait))
+		a->gw_changed = true;
+	if (gw_lane_tick(&a->to_t1s, now, &w2))
+		a->gw_changed = true;
+	if (a->gw_changed) {
+		ui_gateway_show(&a->to_can, &a->to_t1s);
+		a->gw_changed = false;
+	}
+	return (w2 < wait ? w2 : wait);
 }
 
 /*
- * Reads music-rx's status file into s. Returns 1; 0 when the file is
+ * Reads music-rx's levels file into v. Returns 1; 0 when the file is
  * empty, as it is for a moment while music-rx rewrites it; or -1 when
  * there is no file, or music-rx last wrote it more than MUSIC_STALE_MS
  * ago: music-rx is not running.
  */
 static int
-music_read(const char *path, struct music_status *s)
+music_read(const char *path, struct levels_view *v)
 {
-	char text[MUSIC_STATUS_MAX];
+	char text[LEVELS_TEXT_MAX];
 	ssize_t len;
 	int fd;
 
@@ -475,19 +541,19 @@ music_read(const char *path, struct music_status *s)
 		return (0);
 	if (len < 0)
 		return (-1);
-	music_status_parse(text, (size_t)len, s);
-	return (s->updated_ms + MUSIC_STALE_MS >= now_ms() ? 1 : -1);
+	levels_parse(text, (size_t)len, v);
+	return (v->updated_ms + MUSIC_STALE_MS >= now_ms() ? 1 : -1);
 }
 
 /*
- * Draws the music page from music-rx's status file when the page is
+ * Draws the music page from music-rx's levels file when the page is
  * shown, every MUSIC_DRAW_MS. Returns the milliseconds until it should
  * be called again.
  */
 static uint32_t
 music_draw(struct app *a)
 {
-	struct music_status s;
+	struct levels_view s;
 	uint64_t now;
 
 	if (!a->music_shown)
@@ -520,6 +586,96 @@ music_page(void *arg, bool shown)
 	a->music_drawn_ms = 0;
 	if (shown)
 		music_draw(a);
+}
+
+/* Busy was tapped: start the busy job, unless it runs. */
+static void
+busy_tapped(void *arg)
+{
+	struct app *a = arg;
+	int error;
+
+	if (busy_left_ms() != 0)
+		return;
+	error = busy_start(BUSY_MS, PRIO_BUSY, a->busy_mask);
+	if (error != 0)
+		log_msg(LOG_WARN, "busy: %s", strerror(error));
+	a->imu_drawn_ms = 0;
+}
+
+/*
+ * Draws the IMU page's needles and the busy job when the page is shown,
+ * every IMU_DRAW_MS. Returns the milliseconds until it should be called
+ * again.
+ */
+static uint32_t
+imu_draw(struct app *a)
+{
+	uint64_t now, t;
+	int32_t tilt;
+	bool have;
+
+	if (!a->imu_shown)
+		return (UINT32_MAX);
+	now = now_ms();
+	if (now - a->imu_drawn_ms < IMU_DRAW_MS)
+		return ((uint32_t)(a->imu_drawn_ms + IMU_DRAW_MS - now));
+	for (int r = 0; r < IMU_READERS; r++) {
+		have = imu_rd_get((enum imu_rd)r, &tilt, &t);
+		ui_imu_show((enum imu_rd)r, have, tilt,
+		    have && now - t < IMU_STALE_MS);
+	}
+	ui_imu_busy(busy_left_ms(), BUSY_MS);
+	a->imu_drawn_ms = now;
+	return (IMU_DRAW_MS);
+}
+
+/* The IMU page was shown or left. It is drawn at once when shown. */
+static void
+imu_page(void *arg, bool shown)
+{
+	struct app *a = arg;
+
+	a->imu_shown = shown;
+	a->imu_drawn_ms = 0;
+	if (shown)
+		imu_draw(a);
+}
+
+/*
+ * Draws the climate page from the SHT4x driver when the page is shown,
+ * every CLIMATE_DRAW_MS. Returns the milliseconds until it should be
+ * called again.
+ */
+static uint32_t
+climate_draw(struct app *a)
+{
+	int32_t t_mc, rh_mpct;
+	uint64_t now, t;
+	bool have;
+
+	if (!a->climate_shown)
+		return (UINT32_MAX);
+	now = now_ms();
+	if (now - a->climate_drawn_ms < CLIMATE_DRAW_MS)
+		return (
+		    (uint32_t)(a->climate_drawn_ms + CLIMATE_DRAW_MS - now));
+	have = rht_rd_poll(&t_mc, &rh_mpct, &t);
+	ui_climate_show(have && now - t < CLIMATE_STALE_MS, t_mc, rh_mpct);
+	a->climate_drawn_ms = now;
+	return (CLIMATE_DRAW_MS);
+}
+
+/* The climate page was shown or left. It is drawn at once when shown. */
+static void
+climate_page(void *arg, bool shown)
+{
+	struct app *a = arg;
+
+	a->climate_shown = shown;
+	a->climate_drawn_ms = 0;
+	if (shown)
+		climate_draw(a);
 }
 
 /*
@@ -607,21 +763,22 @@ arm(struct app *a, uint32_t ms)
  * start-up. Returns 0 or an errno value.
  */
 static int
-pages(struct app *a, const char *gw_problem)
+pages(struct app *a, bool have_table)
 {
+	static const int prio[IMU_READERS] = { PRIO_HIGH, PRIO_LOW };
 	lv_obj_t *page;
 	int error;
 
 	error = ui_create();
 	if (error != 0)
 		return (error);
-	page = ui_page_add("CAN light", NULL, NULL);
+	page = ui_page_add("CAN", NULL, NULL);
 	if (page == NULL)
 		return (ENOMEM);
 	error = ui_light_create(page, tapped, a);
 	if (error != 0)
 		return (error);
-	page = ui_page_add("Ambient light", NULL, NULL);
+	page = ui_page_add("Ambient", NULL, NULL);
 	if (page == NULL)
 		return (ENOMEM);
 	error = ui_ambient_create(page, wheel_event, a);
@@ -630,13 +787,42 @@ pages(struct app *a, const char *gw_problem)
 	page = ui_page_add("Gateway", gateway_page, a);
 	if (page == NULL)
 		return (ENOMEM);
-	error = ui_gateway_create(page, &a->gw, gw_problem);
+	error = ui_gateway_create(page, have_table);
 	if (error != 0)
 		return (error);
 	page = ui_page_add("Music", music_page, a);
 	if (page == NULL)
 		return (ENOMEM);
-	return (ui_music_create(page));
+	error = ui_music_create(page);
+	if (error != 0)
+		return (error);
+	page = ui_page_add("IMU", imu_page, a);
+	if (page == NULL)
+		return (ENOMEM);
+	error = ui_imu_create(page, prio, busy_tapped, a);
+	if (error != 0)
+		return (error);
+	page = ui_page_add("Climate", climate_page, a);
+	if (page == NULL)
+		return (ENOMEM);
+	return (ui_climate_create(page));
+}
+
+/*
+ * The cores of the busy job, all but core 0, which stays free for the
+ * screen; and the core of the IMU's readers, the last. start-demo.sh
+ * starts the IMU driver on the last core too.
+ */
+static void
+cores(uint32_t *busy, uint32_t *imu)
+{
+	unsigned n;
+
+	n = _syspage_ptr->num_cpu;
+	if (n > 32)
+		n = 32;
+	*busy = n < 2 ? 0 : (n == 32 ? 0xffffffffu : (1u << n) - 1) & ~1u;
+	*imu = n < 2 ? 0 : 1u << (n - 1);
 }
 
 /*
@@ -696,7 +882,9 @@ start(struct app *a, const struct opts *o)
 		return (error);
 	}
 	gw_problem = gateway_load(a, o->gw_conf);
-	error = pages(a, gw_problem);
+	a->gw.on_frame = gateway_frame;
+	a->gw.on_frame_arg = a;
+	error = pages(a, gw_problem == NULL);
 	if (error != 0) {
 		log_msg(LOG_ERROR, "screen: %s", strerror(error));
 		return (error);
@@ -715,6 +903,21 @@ start(struct app *a, const struct opts *o)
 	feed_start(a->gw.local_port, a->coid, PULSE_FEED);
 	/* The app starts on another page, so the lanes stand still. */
 	gw_lanes_set(&a->lanes, false, now_ms());
+
+	cores(&a->busy_mask, &a->imu_mask);
+	error = imu_rd_start(o->imu,
+	    (const int[IMU_READERS]) { PRIO_HIGH, PRIO_LOW }, a->imu_mask,
+	    o->across_x);
+	if (error != 0) {
+		log_msg(LOG_ERROR, "imu: %s", strerror(error));
+		return (error);
+	}
+	log_msg(LOG_INFO,
+	    "imu: readers of %s at priorities %d and %d, runmask %#x; "
+	    "busy job on runmask %#x",
+	    o->imu, PRIO_HIGH, PRIO_LOW, (unsigned)a->imu_mask,
+	    (unsigned)a->busy_mask);
+	rht_rd_init(o->rht);
 	return (0);
 }
 
@@ -727,7 +930,7 @@ options(int argc, char *argv[], struct opts *o, unsigned long *rgb,
 	char *end;
 	int c;
 
-	while ((c = getopt(argc, argv, "c:d:g:i:m:n:p:s:t:vV")) != -1) {
+	while ((c = getopt(argc, argv, "c:d:g:H:i:I:m:n:p:s:t:vVx")) != -1) {
 		switch (c) {
 		case 'c':
 			errno = 0;
@@ -745,8 +948,14 @@ options(int argc, char *argv[], struct opts *o, unsigned long *rgb,
 		case 'g':
 			o->gw_conf = optarg;
 			break;
+		case 'H':
+			o->rht = optarg;
+			break;
 		case 'i':
 			o->ifname = optarg;
+			break;
+		case 'I':
+			o->imu = optarg;
 			break;
 		case 'm':
 			o->music = optarg;
@@ -774,6 +983,9 @@ options(int argc, char *argv[], struct opts *o, unsigned long *rgb,
 		case 'V':
 			printf("demo-app %s\n", APP_VERSION);
 			exit(0);
+		case 'x':
+			o->across_x = true;
+			break;
 		default:
 			usage();
 		}
@@ -787,7 +999,8 @@ main(int argc, char *argv[])
 {
 	static struct app app;
 	struct opts o = { -1, DEFAULT_IF, DEFAULT_SOCK, DEFAULT_T1S_SOCK,
-		DEFAULT_NODE, RING_PORT, DEFAULT_GW_CONF, DEFAULT_MUSIC };
+		DEFAULT_NODE, RING_PORT, DEFAULT_GW_CONF, DEFAULT_MUSIC,
+		DEFAULT_IMU, DEFAULT_RHT, false };
 	struct _pulse pulse;
 	struct light_rgb rgb;
 	enum ambient_view old;
@@ -816,6 +1029,12 @@ main(int argc, char *argv[])
 	for (;;) {
 		ms = gateway_draw(&app);
 		wait = music_draw(&app);
+		if (wait < ms)
+			ms = wait;
+		wait = imu_draw(&app);
+		if (wait < ms)
+			ms = wait;
+		wait = climate_draw(&app);
 		if (wait < ms)
 			ms = wait;
 		wait = lv_timer_handler();

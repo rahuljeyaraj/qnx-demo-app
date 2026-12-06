@@ -6,218 +6,128 @@
 /*
  * The music page. See ui_music.h.
  *
- * A line in large text says what the receiver does. Under it, a grid of
- * plain text has the stream and its counts. A label is set only when its
- * text changed. LVGL draws the whole screen again for each change, so
- * nothing on the page has a shadow.
+ * One object across the page draws the wave itself, in its draw event:
+ * a bar for each bin, as tall as the bin is loud, above and below a
+ * middle line. The page has no text.
  *
- * Sizes follow the display, so the layout fits any resolution.
+ * Sizes follow the page, so the layout fits any resolution.
  */
 
 #include <errno.h>
-#include <inttypes.h>
 #include <stdbool.h>
-#include <stdint.h>
-#include <stdio.h>
 #include <string.h>
 
+#include "levels.h"
 #include "lvgl.h"
-#include "music_status.h"
 #include "ui.h"
 #include "ui_music.h"
 
-#define TEXT_MAX 64
-/* The bit rate of the 10BASE-T1S bus, in kbit/s. */
-#define BUS_KBIT_S 10000
+/* The wave's size, in percent of the page. */
+#define WAVE_W_PCT 94
+#define WAVE_H_PCT 80
+/* A bar's width, in percent of the distance between bars. */
+#define BAR_W_PCT 60
+/* The thinnest bar: the middle line, as a share of the wave's height. */
+#define LINE_DIV 80
 
-enum row {
-	ROW_STREAM,
-	ROW_LOAD,
-	ROW_HELD,
-	ROW_PACKETS,
-	ROW_LOST,
-	ROW_LATE,
-	ROW_UNDERRUNS,
-	ROW_XRUNS,
-	ROWS
-};
+static lv_obj_t *wave;
+static uint8_t bins[LEVELS_N];
+static size_t nbins;
+static bool playing;
+static uint32_t seq_shown;
 
-static const char *const heads[ROWS] = { "Stream", "Load on the bus",
-	"Buffered", "Packets", "Lost", "Late", "Underruns",
-	"Sound card underruns" };
-
-static int32_t col_dsc[] = { LV_GRID_CONTENT, LV_GRID_CONTENT,
-	LV_GRID_TEMPLATE_LAST };
-static int32_t row_dsc[ROWS + 1];
-
-static lv_obj_t *status;
-static lv_obj_t *value[ROWS];
-static char status_shown[TEXT_MAX];
-static char value_shown[ROWS][TEXT_MAX];
-
-/* A line of small dim text under above. NULL when there is no memory. */
-static lv_obj_t *
-line_under(lv_obj_t *page, lv_obj_t *above, int32_t gap, const char *text)
+static void
+draw(lv_event_t *e)
 {
-	lv_obj_t *l;
+	lv_draw_rect_dsc_t d;
+	lv_layer_t *layer;
+	lv_area_t a, r;
+	int32_t w, h, mid, pitch, bw, line, half, x;
+	uint8_t v;
 
-	l = lv_label_create(page);
-	if (l == NULL)
-		return (NULL);
-	lv_label_set_text(l, text);
-	lv_obj_set_style_text_font(l, ui_font(UI_TEXT_SMALL), 0);
-	lv_obj_set_style_text_color(l, lv_color_hex(UI_COLOR_TEXT_DIM), 0);
-	lv_obj_align_to(l, above, LV_ALIGN_OUT_BOTTOM_LEFT, 0, gap);
-	return (l);
+	layer = lv_event_get_layer(e);
+	lv_obj_get_coords(wave, &a);
+	w = lv_area_get_width(&a);
+	h = lv_area_get_height(&a);
+	mid = a.y1 + h / 2;
+	line = h / LINE_DIV;
+	if (line < 2)
+		line = 2;
+	lv_draw_rect_dsc_init(&d);
+	d.radius = LV_RADIUS_CIRCLE;
+
+	if (!playing || nbins == 0) {
+		d.bg_color = lv_color_hex(UI_COLOR_SILENT_EDGE);
+		r.x1 = a.x1;
+		r.x2 = a.x2;
+		r.y1 = mid - line / 2;
+		r.y2 = r.y1 + line - 1;
+		lv_draw_rect(layer, &d, &r);
+		return;
+	}
+	/* The newest bin at the right edge. */
+	pitch = w / LEVELS_N;
+	bw = pitch * BAR_W_PCT / 100;
+	if (bw < 1)
+		bw = 1;
+	for (size_t i = 0; i < nbins; i++) {
+		v = bins[i];
+		x = a.x2 - (int32_t)(nbins - 1 - i) * pitch - bw;
+		if (v == LEVELS_LOST) {
+			d.bg_color = lv_color_hex(UI_COLOR_ALARM);
+			half = h / 2;
+		} else {
+			d.bg_color = lv_color_hex(UI_COLOR_OK);
+			half = (h / 2) * v / LEVELS_TOP;
+		}
+		if (half < line / 2)
+			half = line / 2;
+		r.x1 = x;
+		r.x2 = x + bw - 1;
+		r.y1 = mid - half;
+		r.y2 = mid + half;
+		lv_draw_rect(layer, &d, &r);
+	}
 }
 
-/* A label in the grid at col, row. NULL when there is no memory. */
-static lv_obj_t *
-cell(lv_obj_t *grid, int32_t col, int32_t row, const char *text)
-{
-	lv_obj_t *l;
-
-	l = lv_label_create(grid);
-	if (l == NULL)
-		return (NULL);
-	lv_label_set_text(l, text);
-	lv_obj_set_style_text_font(l, ui_font(UI_TEXT_SMALL), 0);
-	lv_obj_set_style_text_color(l,
-	    lv_color_hex(col == 0 ? UI_COLOR_TEXT_DIM : UI_COLOR_TEXT), 0);
-	lv_obj_set_grid_cell(l, LV_GRID_ALIGN_START, col, 1,
-	    LV_GRID_ALIGN_CENTER, row, 1);
-	return (l);
-}
-
-/*
- * Builds the page in page. It says the receiver is not running until
- * ui_music_show() has a status. Returns 0 or an errno value.
- */
+/* Builds the page in page, with no music. Returns 0 or an errno value. */
 int
 ui_music_create(lv_obj_t *page)
 {
-	lv_obj_t *title, *intro, *grid;
-	int32_t h;
+	int32_t w, h;
 
+	w = lv_obj_get_width(page);
 	h = lv_obj_get_height(page);
-	title = ui_title(page, "Music over 10BASE-T1S");
-	if (title == NULL)
+	wave = ui_plain(page);
+	if (wave == NULL)
 		return (ENOMEM);
-	intro = line_under(page, title, h / 30,
-	    "The laptop sends music on the bus that carries the frames.\n"
-	    "The Pi plays it with io-snd and our TLV320AIC3104 driver.");
-	if (intro == NULL)
-		return (ENOMEM);
-
-	status = lv_label_create(page);
-	if (status == NULL)
-		return (ENOMEM);
-	lv_label_set_text(status, "");
-	lv_obj_set_style_text_font(status, ui_font(UI_TEXT_STATUS), 0);
-	lv_obj_set_style_text_color(status, lv_color_hex(UI_COLOR_TEXT), 0);
-	lv_obj_align_to(status, intro, LV_ALIGN_OUT_BOTTOM_LEFT, 0, h / 15);
-
-	for (int r = 0; r < ROWS; r++)
-		row_dsc[r] = LV_GRID_CONTENT;
-	row_dsc[ROWS] = LV_GRID_TEMPLATE_LAST;
-	grid = lv_obj_create(page);
-	if (grid == NULL)
-		return (ENOMEM);
-	lv_obj_remove_style_all(grid);
-	lv_obj_remove_flag(grid,
-	    LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-	lv_obj_set_size(grid, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-	lv_obj_set_style_pad_column(grid, h / 20, 0);
-	lv_obj_set_style_pad_row(grid, h / 50, 0);
-	lv_obj_set_grid_dsc_array(grid, col_dsc, row_dsc);
-	lv_obj_set_layout(grid, LV_LAYOUT_GRID);
-	for (int r = 0; r < ROWS; r++) {
-		if (cell(grid, 0, r, heads[r]) == NULL)
-			return (ENOMEM);
-		value[r] = cell(grid, 1, r, "");
-		if (value[r] == NULL)
-			return (ENOMEM);
-	}
-	/* Placed under the large line however tall its font is. */
-	lv_obj_update_layout(status);
-	lv_obj_align_to(grid, status, LV_ALIGN_OUT_BOTTOM_LEFT, 0, h / 20);
-	lv_obj_update_layout(grid);
-
-	if (line_under(page, grid, h / 15,
-		"The counts are since the receiver started.") == NULL)
-		return (ENOMEM);
-	ui_music_show(NULL);
+	lv_obj_set_size(wave, w * WAVE_W_PCT / 100, h * WAVE_H_PCT / 100);
+	lv_obj_center(wave);
+	lv_obj_add_event_cb(wave, draw, LV_EVENT_DRAW_MAIN, NULL);
 	return (0);
 }
 
 /*
- * Sets l to text when it differs from shown, the text l has, and keeps a
- * copy in shown. Every text here is shorter than TEXT_MAX.
- */
-static void
-set_text(lv_obj_t *l, char *shown, const char *text)
-{
-	size_t n;
-
-	if (strncmp(shown, text, TEXT_MAX) == 0)
-		return;
-	n = strlen(text);
-	if (n >= TEXT_MAX)
-		n = TEXT_MAX - 1;
-	memcpy(shown, text, n);
-	shown[n] = '\0';
-	lv_label_set_text(l, text);
-}
-
-static const char *
-state_text(const struct music_status *s)
-{
-	if (s == NULL || strcmp(s->state, "stopped") == 0)
-		return ("Receiver not running");
-	if (s->pcm_error != 0)
-		return ("Sound card not open");
-	if (strcmp(s->state, "playing") == 0)
-		return ("Playing");
-	if (strcmp(s->state, "filling") == 0)
-		return ("Filling the buffer");
-	return ("Waiting for a stream");
-}
-
-/*
- * Shows the status s, setting only the labels whose text changed. NULL,
- * or a status of a receiver that stopped, shows the receiver as not
+ * Shows the levels in v, or none when v is NULL: music-rx is not
  * running.
  */
 void
-ui_music_show(const struct music_status *s)
+ui_music_show(const struct levels_view *v)
 {
-	char text[ROWS][TEXT_MAX];
-	bool running, streaming;
+	bool now_playing;
 
-	set_text(status, status_shown, state_text(s));
-	running = s != NULL && strcmp(s->state, "stopped") != 0;
-	if (!running) {
-		for (int r = 0; r < ROWS; r++)
-			set_text(value[r], value_shown[r], "");
+	now_playing = v != NULL && strcmp(v->state, "playing") == 0;
+	if (!now_playing && !playing)
 		return;
+	/* No new bin since the last time: the wave stays. */
+	if (now_playing && playing && v->seq == seq_shown)
+		return;
+	playing = now_playing;
+	seq_shown = now_playing ? v->seq : 0;
+	nbins = 0;
+	if (playing) {
+		nbins = v->n;
+		memcpy(bins, v->v, nbins);
 	}
-	streaming = strcmp(s->state, "idle") != 0;
-	if (streaming)
-		snprintf(text[ROW_STREAM], TEXT_MAX,
-		    "%" PRIu32 " Hz, 16-bit stereo, from %s", s->rate, s->from);
-	else
-		snprintf(text[ROW_STREAM], TEXT_MAX, "none");
-	snprintf(text[ROW_LOAD], TEXT_MAX,
-	    "%" PRIu32 " kbit/s of %u Mbit/s (%" PRIu32 " %%)", s->kbit_s,
-	    BUS_KBIT_S / 1000,
-	    (uint32_t)(((uint64_t)s->kbit_s * 100 + BUS_KBIT_S / 2) /
-		BUS_KBIT_S));
-	snprintf(text[ROW_HELD], TEXT_MAX, "%" PRIu32 " ms", s->level_ms);
-	snprintf(text[ROW_PACKETS], TEXT_MAX, "%" PRIu32, s->packets);
-	snprintf(text[ROW_LOST], TEXT_MAX, "%" PRIu32, s->lost);
-	snprintf(text[ROW_LATE], TEXT_MAX, "%" PRIu32, s->late);
-	snprintf(text[ROW_UNDERRUNS], TEXT_MAX, "%" PRIu32, s->underruns);
-	snprintf(text[ROW_XRUNS], TEXT_MAX, "%" PRIu32, s->xruns);
-	for (int r = 0; r < ROWS; r++)
-		set_text(value[r], value_shown[r], text[r]);
+	lv_obj_invalidate(wave);
 }

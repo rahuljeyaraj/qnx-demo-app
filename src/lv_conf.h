@@ -22,12 +22,15 @@
 /* Only the UI thread calls LVGL, so LVGL needs no locks. */
 #define LV_USE_OS LV_OS_NONE
 
-/* The built-in Montserrat sizes the screen uses. */
-#define LV_FONT_MONTSERRAT_20 1
-#define LV_FONT_MONTSERRAT_28 1
-#define LV_FONT_MONTSERRAT_40 1
-#define LV_FONT_MONTSERRAT_48 1
-#define LV_FONT_DEFAULT	      &lv_font_montserrat_28
+/*
+ * The screen's text is Montserrat at sizes made for the display, drawn
+ * by TinyTTF from the font file built into the program (src/font.S).
+ * One small built-in size remains, as LVGL's default.
+ */
+#define LV_FONT_MONTSERRAT_28	 1
+#define LV_FONT_DEFAULT		 &lv_font_montserrat_28
+#define LV_USE_TINY_TTF		 1
+#define LV_TINY_TTF_FILE_SUPPORT 0
 
 /* Warnings and errors go to the app's log (lv_log_register_print_cb). */
 #define LV_USE_LOG    1

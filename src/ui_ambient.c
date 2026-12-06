@@ -14,12 +14,16 @@
  * direction. Until the first touch on the wheel no colour is chosen: the
  * knob is hidden and the slider sends nothing.
  *
- * The swatch has no glow, unlike the light's button. LVGL draws the
- * whole screen again for each change, and the swatch changes with each
- * report during a drag. A glow this large is slow to draw in software,
- * so it would slow down every frame of the drag.
+ * The swatch, the colour the node reports, is on the left and the wheel
+ * on the right, so a right hand on the wheel does not hide the swatch.
+ * The brightness is a tall bar at the right edge. The page has no text:
+ * a node that does not answer shows as a dark swatch with a red rim.
  *
- * Sizes follow the display, so the layout fits any resolution.
+ * The swatch has no glow, unlike the light's button: it changes with
+ * each report during a drag, and a glow this large is slow to draw in
+ * software, so it would slow down every frame of the drag.
+ *
+ * Sizes follow the page, so the layout fits any resolution.
  */
 
 #include <errno.h>
@@ -36,29 +40,34 @@
 #define COLOR_TRACK	0x21262d
 #define COLOR_KNOB_EDGE 0xffffff
 
-/* Shares of the display height, in percent. */
-#define WHEEL_PCT  50 /* the wheel's diameter */
-#define SWATCH_PCT 30 /* the swatch's diameter */
-#define KNOB_PCT   6  /* the knob's diameter */
-/* Where the wheel and the swatch sit, in percent of the display. */
-#define WHEEL_X_PCT  33
-#define SWATCH_X_PCT 72
-#define MIDDLE_Y_PCT 45
+/*
+ * Diameters in percent of the page's height, at most the second share of
+ * its width; the knob's in percent of the wheel's.
+ */
+#define WHEEL_H_PCT  80
+#define WHEEL_W_PCT  38
+#define SWATCH_H_PCT 78
+#define SWATCH_W_PCT 36
+#define KNOB_PCT     11
+/* Where the swatch, the wheel and the slider sit, in percent of width. */
+#define SWATCH_X_PCT 22
+#define WHEEL_X_PCT  62
+#define SLIDER_X_PCT 90
+#define SLIDER_W_PCT 4
 
 /* The slider's range: brightness in percent. Never quite off. */
-#define VAL_MIN	    5
-#define VAL_MAX	    100
+#define VAL_MIN 5
+#define VAL_MAX 100
 
-#define EDGE_W	    4
-#define KNOB_EDGE_W 4
-#define PX_BYTES    4
+/* Edges as a share of the diameter. */
+#define EDGE_DIV      40
+#define KNOB_EDGE_DIV 8
+#define PX_BYTES      4
 
 static lv_obj_t *wheel;
 static lv_obj_t *knob;
 static lv_obj_t *slider;
 static lv_obj_t *swatch;
-static lv_obj_t *status;
-static lv_obj_t *note;
 
 static lv_image_dsc_t wheel_dsc;
 static int32_t wheel_d;
@@ -164,29 +173,25 @@ slider_event(lv_event_t *e)
 	}
 }
 
-/* Makes a plain object in parent with no LVGL theme style. */
-static lv_obj_t *
-plain(lv_obj_t *parent)
+/* The smaller of h_pct of the page's height h and w_pct of its width w. */
+static int32_t
+fit(int32_t w, int32_t h, int32_t w_pct, int32_t h_pct)
 {
-	lv_obj_t *o;
+	int32_t a, b;
 
-	o = lv_obj_create(parent);
-	if (o == NULL)
-		return (NULL);
-	lv_obj_remove_style_all(o);
-	lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-	return (o);
+	a = h * h_pct / 100;
+	b = w * w_pct / 100;
+	return (a < b ? a : b);
 }
 
-/* Builds the wheel, its knob and the slider under it. */
+/* Builds the wheel and its knob. */
 static int
 make_wheel(lv_obj_t *page, int32_t w, int32_t h)
 {
-	lv_obj_t *label;
 	uint32_t *px;
 
-	wheel_d = h * WHEEL_PCT / 100;
-	knob_d = h * KNOB_PCT / 100;
+	wheel_d = fit(w, h, WHEEL_W_PCT, WHEEL_H_PCT);
+	knob_d = wheel_d * KNOB_PCT / 100;
 	px = malloc((size_t)wheel_d * (size_t)wheel_d * PX_BYTES);
 	if (px == NULL)
 		return (ENOMEM);
@@ -204,7 +209,7 @@ make_wheel(lv_obj_t *page, int32_t w, int32_t h)
 		return (ENOMEM);
 	lv_image_set_src(wheel, &wheel_dsc);
 	lv_obj_set_pos(wheel, w * WHEEL_X_PCT / 100 - wheel_d / 2,
-	    h * MIDDLE_Y_PCT / 100 - wheel_d / 2);
+	    (h - wheel_d) / 2);
 	/* The knob reaches past the image's edge at the rim. */
 	lv_obj_add_flag(wheel,
 	    LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_PRESS_LOCK |
@@ -212,25 +217,36 @@ make_wheel(lv_obj_t *page, int32_t w, int32_t h)
 	lv_obj_remove_flag(wheel, LV_OBJ_FLAG_SCROLLABLE);
 	lv_obj_add_event_cb(wheel, wheel_event, LV_EVENT_ALL, NULL);
 
-	knob = plain(wheel);
+	knob = ui_plain(wheel);
 	if (knob == NULL)
 		return (ENOMEM);
 	lv_obj_set_size(knob, knob_d, knob_d);
 	lv_obj_set_style_radius(knob, LV_RADIUS_CIRCLE, 0);
 	lv_obj_set_style_bg_opa(knob, LV_OPA_COVER, 0);
-	lv_obj_set_style_border_width(knob, KNOB_EDGE_W, 0);
+	lv_obj_set_style_border_width(knob, knob_d / KNOB_EDGE_DIV, 0);
 	lv_obj_set_style_border_color(knob, lv_color_hex(COLOR_KNOB_EDGE), 0);
 	lv_obj_add_flag(knob, LV_OBJ_FLAG_HIDDEN);
+	return (0);
+}
 
+/* Builds the brightness slider, a tall bar at the right edge. */
+static int
+make_slider(lv_obj_t *page, int32_t w, int32_t h)
+{
+	int32_t bw;
+
+	bw = w * SLIDER_W_PCT / 100;
 	slider = lv_slider_create(page);
 	if (slider == NULL)
 		return (ENOMEM);
 	lv_obj_remove_style_all(slider);
 	lv_slider_set_range(slider, VAL_MIN, VAL_MAX);
 	lv_slider_set_value(slider, VAL_MAX, LV_ANIM_OFF);
-	lv_obj_set_size(slider, wheel_d, h / 36);
-	lv_obj_align_to(slider, wheel, LV_ALIGN_OUT_BOTTOM_MID, 0, h / 14);
-	lv_obj_set_ext_click_area(slider, h / 30);
+	/* Taller than wide, so it runs from the bottom up. */
+	lv_obj_set_size(slider, bw, wheel_d);
+	lv_obj_set_pos(slider, w * SLIDER_X_PCT / 100 - bw / 2,
+	    (h - wheel_d) / 2);
+	lv_obj_set_ext_click_area(slider, bw);
 	lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, 0);
 	lv_obj_set_style_bg_color(slider, lv_color_hex(COLOR_TRACK), 0);
 	lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, 0);
@@ -242,16 +258,8 @@ make_wheel(lv_obj_t *page, int32_t w, int32_t h)
 	lv_obj_set_style_bg_color(slider, lv_color_hex(COLOR_KNOB_EDGE),
 	    LV_PART_KNOB);
 	lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, LV_PART_KNOB);
-	lv_obj_set_style_pad_all(slider, h / 70, LV_PART_KNOB);
+	lv_obj_set_style_pad_all(slider, bw / 4, LV_PART_KNOB);
 	lv_obj_add_event_cb(slider, slider_event, LV_EVENT_ALL, NULL);
-
-	label = lv_label_create(page);
-	if (label == NULL)
-		return (ENOMEM);
-	lv_label_set_text(label, "Brightness");
-	lv_obj_set_style_text_font(label, ui_font(UI_TEXT_SMALL), 0);
-	lv_obj_set_style_text_color(label, lv_color_hex(UI_COLOR_TEXT_DIM), 0);
-	lv_obj_align_to(label, slider, LV_ALIGN_OUT_BOTTOM_MID, 0, h / 30);
 	return (0);
 }
 
@@ -270,45 +278,24 @@ ui_ambient_create(lv_obj_t *page, ui_ambient_fn *fn, void *arg)
 	event_arg = arg;
 	w = lv_obj_get_width(page);
 	h = lv_obj_get_height(page);
-	if (ui_title(page, "Ambient light on the T1S node") == NULL)
-		return (ENOMEM);
 	error = make_wheel(page, w, h);
+	if (error == 0)
+		error = make_slider(page, w, h);
 	if (error != 0)
 		return (error);
 
-	d = h * SWATCH_PCT / 100;
-	swatch = plain(page);
+	d = fit(w, h, SWATCH_W_PCT, SWATCH_H_PCT);
+	swatch = ui_plain(page);
 	if (swatch == NULL)
 		return (ENOMEM);
 	lv_obj_set_size(swatch, d, d);
-	lv_obj_set_pos(swatch, w * SWATCH_X_PCT / 100 - d / 2,
-	    h * MIDDLE_Y_PCT / 100 - d / 2);
+	lv_obj_set_pos(swatch, w * SWATCH_X_PCT / 100 - d / 2, (h - d) / 2);
 	lv_obj_set_style_radius(swatch, LV_RADIUS_CIRCLE, 0);
 	lv_obj_set_style_bg_opa(swatch, LV_OPA_COVER, 0);
-	lv_obj_set_style_border_width(swatch, EDGE_W, 0);
-
-	status = lv_label_create(page);
-	if (status == NULL)
-		return (ENOMEM);
-	lv_obj_set_style_text_font(status, ui_font(UI_TEXT_STATUS), 0);
-	lv_obj_set_style_text_color(status, lv_color_hex(UI_COLOR_TEXT), 0);
-
-	note = lv_label_create(page);
-	if (note == NULL)
-		return (ENOMEM);
-	lv_obj_set_style_text_font(note, ui_font(UI_TEXT_SMALL), 0);
-	lv_obj_set_style_text_color(note, lv_color_hex(UI_COLOR_TEXT_DIM), 0);
+	lv_obj_set_style_border_width(swatch, d / EDGE_DIV, 0);
 
 	ui_ambient_show(AMBIENT_VIEW_SILENT, NULL);
 	return (0);
-}
-
-/* Sets a label's text and centres it under the object above it. */
-static void
-set_line(lv_obj_t *label, lv_obj_t *above, int32_t gap, const char *text)
-{
-	lv_label_set_text(label, text);
-	lv_obj_align_to(label, above, LV_ALIGN_OUT_BOTTOM_MID, 0, gap);
 }
 
 /*
@@ -318,32 +305,15 @@ set_line(lv_obj_t *label, lv_obj_t *above, int32_t gap, const char *text)
 void
 ui_ambient_show(enum ambient_view view, const struct ambient_state *s)
 {
-	const char *text, *note_text;
 	lv_color_t fill, edge;
-	int32_t h;
 
-	h = lv_obj_get_height(lv_screen_active());
-	note_text = "As the node reports it";
-	switch (view) {
-	case AMBIENT_VIEW_COLOUR:
-		fill = to_lv(s->rgb);
-		edge = fill;
-		text = "Ring colour";
-		break;
-	case AMBIENT_VIEW_LINK:
-		fill = to_lv(s->rgb);
-		edge = fill;
-		text = "Ring shows the link";
-		break;
-	default:
+	if (view == AMBIENT_VIEW_SILENT) {
 		fill = lv_color_hex(UI_COLOR_SILENT_FILL);
-		edge = lv_color_hex(UI_COLOR_SILENT_EDGE);
-		text = "No answer from the T1S node";
-		note_text = "";
-		break;
+		edge = lv_color_hex(UI_COLOR_ALARM);
+	} else {
+		fill = to_lv(s->rgb);
+		edge = fill;
 	}
 	lv_obj_set_style_bg_color(swatch, fill, 0);
 	lv_obj_set_style_border_color(swatch, edge, 0);
-	set_line(status, swatch, h / 15, text);
-	set_line(note, status, h / 60, note_text);
 }

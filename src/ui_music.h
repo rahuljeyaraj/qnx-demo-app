@@ -4,9 +4,11 @@
  */
 
 /*
- * The music page: the music stream that music-rx receives over the
- * 10BASE-T1S bus and plays, and its counts, as music-rx's status file
- * has them (music_status.h).
+ * The music page on the screen: a waveform of the music that music-rx
+ * plays, from its levels file (levels.h). The newest sound comes in at
+ * the right, so the wave moves to the left. It is green while music
+ * plays, with a red bar where a packet was lost, and a flat grey line
+ * while no stream plays or music-rx is not running.
  *
  * Called from the UI thread only.
  */
@@ -14,10 +16,10 @@
 #ifndef UI_MUSIC_H
 #define UI_MUSIC_H
 
+#include "levels.h"
 #include "lvgl.h"
-#include "music_status.h"
 
 int ui_music_create(lv_obj_t *page);
-void ui_music_show(const struct music_status *s);
+void ui_music_show(const struct levels_view *v);
 
 #endif /* UI_MUSIC_H */

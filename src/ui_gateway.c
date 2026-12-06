@@ -6,290 +6,180 @@
 /*
  * The gateway page. See ui_gateway.h.
  *
- * The table is plain text in a grid: one row for each route, in the
- * order of the file, with the words the file uses. Only the counts
- * change, and a count's label is set only when its number changed. LVGL
- * draws the whole screen again for each change, so nothing on the page
- * has a shadow.
+ * Three names across the top, "T1S", "Pi" and "CAN", and under them two
+ * lanes of GW_CELLS cells across the page. The Pi is a frame around the
+ * middle of both lanes, drawn over the cells, so the colours pass
+ * through it. A cell's colour is set only when it changed. A node whose
+ * lane the gateway fills with its substitute has its name in red: its
+ * frames stopped coming.
  *
- * Sizes follow the display, so the layout fits any resolution.
+ * A frame carries a column's colour at the full range, 0 to 255 a
+ * channel. An LED gives out light in proportion to the value, a display
+ * about in proportion to its square. So the page shows the square root
+ * of each channel, and a wave's dim columns look on the screen as they
+ * do on the grids.
+ *
+ * Sizes follow the page, so the layout fits any resolution.
  */
 
 #include <errno.h>
-#include <inttypes.h>
+#include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
-#include <stdio.h>
+#include <string.h>
 
 #include "gateway.h"
 #include "lvgl.h"
 #include "ui.h"
 #include "ui_gateway.h"
 
-/* The rows the screen has room for. */
-#define ROWS_MAX 10
-/* The bytes of a timeout frame shown; longer ones end in "...". */
-#define BYTES_SHOWN 8
-#define TEXT_MAX    64
+/* Where things sit, in percent of the page's width and height. */
+#define LANES_X_PCT   3
+#define LANES_W_PCT   94
+#define NAMES_Y_PCT   16
+#define TOP_Y_PCT     38
+#define BOTTOM_Y_PCT  68
+#define LANE_H_PCT    20
+#define PI_TOP_PCT    30
+#define PI_BOTTOM_PCT 96
+/* A cell's width, in percent of the distance between cells. */
+#define CELL_W_PCT 84
+/* The Pi's frame spans this many cells' distance around the middle. */
+#define PI_CELLS 3
+/* Edges as a share of the page's height. */
+#define PI_EDGE_DIV	70
+#define CELL_RAD_DIV	60
+#define COLOR_CELL_DARK 0x161b22
+#define COLOR_T1S	0x58a6ff
+#define COLOR_CAN	0xf0a020
 
-#define SFF_MASK    0x7ffu
-#define EFF_MASK    0x1fffffffu
+enum lane { LANE_TO_CAN, LANE_TO_T1S, LANES };
 
-enum col {
-	COL_ROUTE,
-	COL_FROM,
-	COL_TO,
-	COL_TIMEOUT,
-	COL_TIMEOUT_FRAME,
-	COL_FRAMES,
-	COL_TIMEOUTS,
-	COLS
-};
+static lv_obj_t *cell[LANES][GW_CELLS];
+static struct gw_rgb shown[LANES][GW_CELLS];
+static bool sub_shown[LANES];
+static lv_obj_t *t1s_name;
+static lv_obj_t *can_name;
 
-static const char *const heads[COLS] = { "Route", "From", "To", "Timeout",
-	"Timeout frame", "Frames", "Timeout frames" };
-
-static int32_t col_dsc[COLS + 1];
-static int32_t row_dsc[ROWS_MAX + 2];
-
-static size_t rows;
-static lv_obj_t *frames_label[ROWS_MAX];
-static lv_obj_t *timeouts_label[ROWS_MAX];
-static uint32_t frames_shown[ROWS_MAX];
-static uint32_t timeouts_shown[ROWS_MAX];
-/* The counts of a row are shown: its route sends to local. */
-static bool counted[ROWS_MAX];
-
-static const char *
-bus_name(unsigned b)
+/* One channel of an LED's colour, for the display. */
+static uint8_t
+lit_channel(uint8_t v)
 {
-	return (b == GW_BUS_CAN ? "CAN" : "10BASE-T1S");
+	return ((uint8_t)(sqrtf((float)v * 255.0f) + 0.5f));
 }
 
-static void
-from_text(const struct gw_route *r, char *s, size_t n)
+/* A column's colour as the display shows it. */
+static lv_color_t
+lit(struct gw_rgb c)
 {
-	int len;
-
-	len = snprintf(s, n, "%s 0x%" PRIx32, bus_name(r->from), r->id);
-	if (len > 0 && (size_t)len < n &&
-	    r->mask != (r->eff ? EFF_MASK : SFF_MASK))
-		len += snprintf(s + len, n - (size_t)len, "/0x%" PRIx32,
-		    r->mask);
-	if (len > 0 && (size_t)len < n && r->eff)
-		snprintf(s + len, n - (size_t)len, " eff");
+	if (c.r == 0 && c.g == 0 && c.b == 0)
+		return (lv_color_hex(COLOR_CELL_DARK));
+	return (lv_color_make(lit_channel(c.r), lit_channel(c.g),
+	    lit_channel(c.b)));
 }
 
-static void
-to_text(const struct gw_route *r, char *s, size_t n)
-{
-	int len;
-
-	len = 0;
-	s[0] = '\0';
-	if ((r->to & GW_BUS_CAN) != 0)
-		len = snprintf(s, n, "CAN");
-	if ((r->to & GW_BUS_T1S) != 0 && len >= 0 && (size_t)len < n)
-		len += snprintf(s + len, n - (size_t)len, "%s10BASE-T1S",
-		    len != 0 ? ", " : "");
-	if (len == 0)
-		len = snprintf(s, n, "this page");
-	if (r->new_id && len > 0 && (size_t)len < n)
-		snprintf(s + len, n - (size_t)len, " as 0x%" PRIx32, r->out_id);
-}
-
-static void
-timeout_frame_text(const struct gw_route *r, char *s, size_t n)
-{
-	size_t len;
-
-	s[0] = '\0';
-	if (r->timeout_ms == 0)
-		return;
-	if (r->timeout_len == 0) {
-		snprintf(s, n, "no data");
-		return;
-	}
-	len = 0;
-	for (size_t i = 0; i < r->timeout_len && i < BYTES_SHOWN; i++)
-		len += (size_t)snprintf(s + len, n - len, "%s%02x",
-		    i != 0 ? " " : "", r->timeout_data[i]);
-	if (r->timeout_len > BYTES_SHOWN)
-		snprintf(s + len, n - len, " ...");
-}
-
-/* A label in the grid at col, row. NULL when there is no memory. */
+/* A name centred at x, in the row of names. NULL when no memory. */
 static lv_obj_t *
-cell(lv_obj_t *grid, enum col col, size_t row, const char *text, bool head)
+name(lv_obj_t *page, const char *text, uint32_t colour, int32_t x)
 {
 	lv_obj_t *l;
-	bool right;
 
-	l = lv_label_create(grid);
+	l = ui_label(page, UI_TEXT_BIG, colour, text);
 	if (l == NULL)
 		return (NULL);
-	lv_label_set_text(l, text);
-	lv_obj_set_style_text_font(l, ui_font(UI_TEXT_SMALL), 0);
-	lv_obj_set_style_text_color(l,
-	    lv_color_hex(head ? UI_COLOR_TEXT_DIM : UI_COLOR_TEXT), 0);
-	right = col == COL_FRAMES || col == COL_TIMEOUTS;
-	lv_obj_set_grid_cell(l, right ? LV_GRID_ALIGN_END : LV_GRID_ALIGN_START,
-	    (int32_t)col, 1, LV_GRID_ALIGN_CENTER, (int32_t)row, 1);
+	lv_obj_update_layout(l);
+	lv_obj_set_pos(l, x - lv_obj_get_width(l) / 2,
+	    lv_obj_get_height(page) * NAMES_Y_PCT / 100 -
+		lv_obj_get_height(l) / 2);
 	return (l);
-}
-
-/* A line of small dim text under above. NULL when there is no memory. */
-static lv_obj_t *
-line_under(lv_obj_t *page, lv_obj_t *above, int32_t gap, const char *text)
-{
-	lv_obj_t *l;
-
-	l = lv_label_create(page);
-	if (l == NULL)
-		return (NULL);
-	lv_label_set_text(l, text);
-	lv_obj_set_style_text_font(l, ui_font(UI_TEXT_SMALL), 0);
-	lv_obj_set_style_text_color(l, lv_color_hex(UI_COLOR_TEXT_DIM), 0);
-	lv_obj_align_to(l, above, LV_ALIGN_OUT_BOTTOM_LEFT, 0, gap);
-	return (l);
-}
-
-/* One route's row. Returns 0 or ENOMEM. */
-static int
-add_row(lv_obj_t *grid, const struct gw_table *t, size_t i, size_t row)
-{
-	const struct gw_route *r = &t->r[i];
-	char text[COLS][TEXT_MAX];
-	lv_obj_t *l;
-
-	snprintf(text[COL_ROUTE], TEXT_MAX, "%s", r->name);
-	from_text(r, text[COL_FROM], TEXT_MAX);
-	to_text(r, text[COL_TO], TEXT_MAX);
-	if (r->timeout_ms != 0)
-		snprintf(text[COL_TIMEOUT], TEXT_MAX, "%" PRIu32 " ms",
-		    r->timeout_ms);
-	else
-		snprintf(text[COL_TIMEOUT], TEXT_MAX, "none");
-	timeout_frame_text(r, text[COL_TIMEOUT_FRAME], TEXT_MAX);
-	counted[i] = t->local_port != 0 && (r->to & GW_BUS_LOCAL) != 0;
-	snprintf(text[COL_FRAMES], TEXT_MAX, "%s", counted[i] ? "0" : "");
-	snprintf(text[COL_TIMEOUTS], TEXT_MAX, "%s",
-	    counted[i] && r->timeout_ms != 0 ? "0" : "");
-
-	for (int c = 0; c < COLS; c++) {
-		l = cell(grid, (enum col)c, row, text[c], false);
-		if (l == NULL)
-			return (ENOMEM);
-		if (c == COL_FRAMES)
-			frames_label[i] = l;
-		else if (c == COL_TIMEOUTS)
-			timeouts_label[i] = l;
-	}
-	return (0);
 }
 
 /*
- * Builds the page in page, with the routing table t. problem, if not
- * NULL, says why there is no table, and the page shows it instead.
- * Returns 0 or an errno value.
+ * Builds the page in page. have_table is false when the gateway's
+ * routing table could not be read; the Pi's frame is then red. Returns 0
+ * or an errno value.
  */
 int
-ui_gateway_create(lv_obj_t *page, const struct gw_table *t, const char *problem)
+ui_gateway_create(lv_obj_t *page, bool have_table)
 {
-	lv_obj_t *title, *intro, *grid, *note;
-	bool all_counted;
-	int32_t h;
-	int error;
+	static const int32_t lane_y[LANES] = { TOP_Y_PCT, BOTTOM_Y_PCT };
+	lv_obj_t *c, *pi;
+	int32_t w, h, x0, pitch, cw, ch, mid;
 
+	w = lv_obj_get_width(page);
 	h = lv_obj_get_height(page);
-	title = ui_title(page, "Routing table of the gateway");
-	if (title == NULL)
-		return (ENOMEM);
-	if (problem != NULL) {
-		intro = line_under(page, title, h / 30, problem);
-		return (intro == NULL ? ENOMEM : 0);
-	}
-	intro = line_under(page, title, h / 30,
-	    "The gateway on the Pi passes each frame on by this fixed table.");
-	if (intro == NULL)
-		return (ENOMEM);
+	x0 = w * LANES_X_PCT / 100;
+	pitch = w * LANES_W_PCT / 100 / GW_CELLS;
+	cw = pitch * CELL_W_PCT / 100;
+	ch = h * LANE_H_PCT / 100;
+	mid = x0 + pitch * GW_CELLS / 2;
 
-	rows = t->n < ROWS_MAX ? t->n : ROWS_MAX;
-	for (int c = 0; c < COLS; c++)
-		col_dsc[c] = LV_GRID_CONTENT;
-	col_dsc[COLS] = LV_GRID_TEMPLATE_LAST;
-	for (size_t r = 0; r <= rows; r++)
-		row_dsc[r] = LV_GRID_CONTENT;
-	row_dsc[rows + 1] = LV_GRID_TEMPLATE_LAST;
+	/*
+	 * cell[LANE_TO_CAN][0] is at the left, where the 10BASE-T1S node
+	 * sends; cell[LANE_TO_T1S][0] at the right, where the CAN node does.
+	 */
+	for (int l = 0; l < LANES; l++)
+		for (int i = 0; i < GW_CELLS; i++) {
+			c = ui_plain(page);
+			if (c == NULL)
+				return (ENOMEM);
+			lv_obj_set_size(c, cw, ch);
+			lv_obj_set_pos(c,
+			    x0 +
+				pitch *
+				    (l == LANE_TO_CAN ? i : GW_CELLS - 1 - i) +
+				(pitch - cw) / 2,
+			    h * lane_y[l] / 100);
+			lv_obj_set_style_radius(c, h / CELL_RAD_DIV, 0);
+			lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
+			lv_obj_set_style_bg_color(c,
+			    lv_color_hex(COLOR_CELL_DARK), 0);
+			cell[l][i] = c;
+		}
 
-	grid = lv_obj_create(page);
-	if (grid == NULL)
+	pi = ui_plain(page);
+	if (pi == NULL)
 		return (ENOMEM);
-	lv_obj_remove_style_all(grid);
-	lv_obj_remove_flag(grid,
-	    LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-	lv_obj_set_size(grid, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-	lv_obj_set_style_pad_column(grid, h / 20, 0);
-	lv_obj_set_style_pad_row(grid, h / 36, 0);
-	lv_obj_set_grid_dsc_array(grid, col_dsc, row_dsc);
-	lv_obj_set_layout(grid, LV_LAYOUT_GRID);
-	for (int c = 0; c < COLS; c++)
-		if (cell(grid, (enum col)c, 0, heads[c], true) == NULL)
-			return (ENOMEM);
-	all_counted = true;
-	for (size_t i = 0; i < rows; i++) {
-		error = add_row(grid, t, i, i + 1);
-		if (error != 0)
-			return (error);
-		all_counted = all_counted && counted[i];
-	}
-	lv_obj_align_to(grid, intro, LV_ALIGN_OUT_BOTTOM_LEFT, 0, h / 12);
-	lv_obj_update_layout(grid);
+	lv_obj_set_size(pi, pitch * PI_CELLS,
+	    h * (PI_BOTTOM_PCT - PI_TOP_PCT) / 100);
+	lv_obj_set_pos(pi, mid - pitch * PI_CELLS / 2, h * PI_TOP_PCT / 100);
+	lv_obj_set_style_radius(pi, h / CELL_RAD_DIV, 0);
+	lv_obj_set_style_border_width(pi, h / PI_EDGE_DIV, 0);
+	lv_obj_set_style_border_color(pi,
+	    lv_color_hex(have_table ? UI_COLOR_TEXT : UI_COLOR_ALARM), 0);
+	lv_obj_set_style_border_opa(pi, LV_OPA_COVER, 0);
 
-	if (t->n == 0)
-		note = line_under(page, grid, h / 12,
-		    "The table has no routes.");
-	else if (t->local_port == 0)
-		note = line_under(page, grid, h / 12,
-		    "The gateway sends this page no copies of frames, as "
-		    "local_port is 0. So there are no counts.");
-	else
-		note = line_under(page, grid, h / 12,
-		    all_counted ?
-			"The gateway also sends this page a copy of each "
-			"frame.\nThe counts are those copies since the page "
-			"opened." :
-			"The gateway also sends this page a copy of each "
-			"frame of a route to local.\nThe counts are those "
-			"copies since the page opened.");
-	if (note == NULL)
-		return (ENOMEM);
-	if (t->n > ROWS_MAX &&
-	    line_under(page, note, h / 60,
-		"The screen shows the first ten routes only.") == NULL)
+	t1s_name = name(page, "T1S", COLOR_T1S, x0 + pitch * 2);
+	can_name = name(page, "CAN", COLOR_CAN, x0 + pitch * (GW_CELLS - 2));
+	if (t1s_name == NULL || can_name == NULL ||
+	    name(page, "Pi", UI_COLOR_TEXT, mid) == NULL)
 		return (ENOMEM);
 	return (0);
 }
 
+/* Sets the cells of lane l that changed, and its sender's name. */
 static void
-set_count(lv_obj_t *l, uint32_t *shown, uint32_t n)
+show_lane(enum lane l, const struct gw_lane *lane, lv_obj_t *sender,
+    uint32_t colour)
 {
-	if (n == *shown)
-		return;
-	*shown = n;
-	lv_label_set_text_fmt(l, "%" PRIu32, n);
+	for (int i = 0; i < GW_CELLS; i++) {
+		if (memcmp(&shown[l][i], &lane->cell[i], sizeof(shown[l][i])) ==
+		    0)
+			continue;
+		shown[l][i] = lane->cell[i];
+		lv_obj_set_style_bg_color(cell[l][i], lit(lane->cell[i]), 0);
+	}
+	if (lane->sub != sub_shown[l]) {
+		sub_shown[l] = lane->sub;
+		lv_obj_set_style_text_color(sender,
+		    lv_color_hex(lane->sub ? UI_COLOR_ALARM : colour), 0);
+	}
 }
 
-/* Shows the counts of t, setting only the labels whose number changed. */
+/* Shows the two lanes: to_can on top, to_t1s at the bottom. */
 void
-ui_gateway_show(const struct gw_table *t)
+ui_gateway_show(const struct gw_lane *to_can, const struct gw_lane *to_t1s)
 {
-	for (size_t i = 0; i < rows; i++) {
-		if (!counted[i])
-			continue;
-		set_count(frames_label[i], &frames_shown[i], t->r[i].frames);
-		if (t->r[i].timeout_ms != 0)
-			set_count(timeouts_label[i], &timeouts_shown[i],
-			    t->r[i].timeouts);
-	}
+	show_lane(LANE_TO_CAN, to_can, t1s_name, COLOR_T1S);
+	show_lane(LANE_TO_T1S, to_t1s, can_name, COLOR_CAN);
 }
