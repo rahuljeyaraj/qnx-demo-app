@@ -15,17 +15,18 @@ STD	= -std=c99 -pedantic
 CPPFLAGS += -I../src
 
 BUILD	= ../build/host
-TESTS	= test_light test_ambient test_wheel
+TESTS	= test_light test_ambient test_wheel test_gateway
 BINS	= $(TESTS:%=$(BUILD)/%)
 
 # Sources each test program links besides its own file and the harness.
 SRCS_test_light = ../src/light.c
 SRCS_test_ambient = ../src/ambient.c
 SRCS_test_wheel = ../src/wheel.c
+SRCS_test_gateway = ../src/gateway.c
 
 HARNESS	= t.c t.h
 HDRS	= ../src/frames.h ../src/light.h ../src/ring_msgs.h \
-	  ../src/ambient.h ../src/wheel.h
+	  ../src/ambient.h ../src/wheel.h ../src/gateway.h
 # The C library's maths, for the wheel.
 LDLIBS	= -lm
 

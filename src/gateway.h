@@ -1,0 +1,100 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * The gateway page apart from the screen.
+ *
+ * The routing table is read from t1s-gateway's own configuration file,
+ * so the page shows the routes the gateway runs. Only the keys the page
+ * shows are read: local_port, and in each route from, to, id and
+ * timeout. The gateway checks the file; the page reads it leniently and
+ * skips every other key.
+ *
+ * The gateway sends a copy of each frame a route sends to "local" to UDP
+ * port local_port on the loopback address, in the UDP format of
+ * t1s-gateway's docs/wire-format.md. gw_feed() takes one such datagram
+ * and counts its frames on the route that sent them: the first route
+ * that sends to local and matches the frame's identifier, as the gateway
+ * picks it. A frame whose bytes are the route's timeout frame counts as
+ * a timeout frame too.
+ *
+ * The page also starts and stops the lanes with LANE_CMD (frames.h):
+ * run while the page is shown, stop when it goes. gw_lanes_next() paces
+ * them.
+ *
+ * Portable C99: no QNX headers, so the host tests build it. Not thread
+ * safe: one thread owns a struct gw_table and a struct gw_lanes.
+ */
+
+#ifndef GATEWAY_H
+#define GATEWAY_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/* As many routes as the gateway takes. */
+#define GW_ROUTES_MAX 32
+/* A route's name, with its terminating NUL. */
+#define GW_NAME_MAX 32
+/* The longest frame: CAN FD. */
+#define GW_DATA_MAX 64
+
+/* The buses, as bits, so that a route's destinations fit one value. */
+#define GW_BUS_CAN   0x1
+#define GW_BUS_T1S   0x2
+#define GW_BUS_LOCAL 0x4
+
+/*
+ * LANE_CMD run goes out at once and again every GW_LANE_REPEAT_MS while
+ * the page is shown, so that a node that starts again, after a replug,
+ * runs its lanes again. Stop goes out GW_LANE_STOPS times, the same
+ * period apart.
+ */
+#define GW_LANE_REPEAT_MS 1000
+#define GW_LANE_STOPS	  3
+
+struct gw_route {
+	char name[GW_NAME_MAX];
+	unsigned from; /* GW_BUS_CAN or GW_BUS_T1S */
+	uint32_t id;
+	uint32_t mask; /* the bits of id that must match */
+	bool eff;      /* 29-bit identifiers */
+	bool new_id;   /* the frames go out with out_id */
+	uint32_t out_id;
+	unsigned to;	     /* GW_BUS_ bits */
+	uint32_t timeout_ms; /* 0: no timeout */
+	uint8_t timeout_data[GW_DATA_MAX];
+	uint8_t timeout_len;
+
+	uint32_t frames;   /* frames in the feed, timeout frames included */
+	uint32_t timeouts; /* timeout frames in the feed */
+};
+
+struct gw_table {
+	uint16_t local_port; /* 0: the gateway sends no copies */
+	size_t n;
+	struct gw_route r[GW_ROUTES_MAX];
+	unsigned bad_line; /* after gw_parse() failed: the line, from 1 */
+
+	uint32_t unrouted; /* frames in the feed that no route explains */
+	uint32_t bad;	   /* datagrams that are not IEEE 1722 */
+};
+
+struct gw_lanes {
+	bool run;	  /* the command to send */
+	unsigned left;	  /* stops still to send */
+	uint64_t next_ms; /* when the next is due */
+};
+
+bool gw_parse(struct gw_table *t, const char *text, size_t len);
+bool gw_feed(struct gw_table *t, const uint8_t *m, size_t len);
+void gw_clear_counts(struct gw_table *t);
+
+void gw_lanes_set(struct gw_lanes *l, bool run, uint64_t now);
+bool gw_lanes_next(struct gw_lanes *l, uint64_t now, uint8_t *cmd,
+    uint32_t *wait);
+
+#endif /* GATEWAY_H */

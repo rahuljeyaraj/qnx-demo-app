@@ -4,9 +4,11 @@
  */
 
 /*
- * The CAN frames of the light on the CAN node. They are the node's own,
- * not a standard: can-node-rp2350, docs/frames.md, describes each byte.
- * Both are classic CAN data frames with 11-bit identifiers.
+ * The CAN frames the app sends and takes: the light on the CAN node, and
+ * the command that starts and stops the lanes of the gateway page. They
+ * are the CAN node's own, not a standard: can-node-rp2350,
+ * docs/frames.md, describes each byte. All are classic CAN data frames
+ * with 11-bit identifiers.
  *
  * Portable: no QNX headers.
  */
@@ -33,5 +35,17 @@
 #define LIGHT_BY_START	0 /* nothing since the node started */
 #define LIGHT_BY_CMD	1 /* a LIGHT_CMD */
 #define LIGHT_BY_BUTTON 2 /* the node's button */
+
+/*
+ * LANE_CMD: this app to both nodes of the lanes. The CAN node takes it on
+ * the CAN bus; the gateway passes it on to the 10BASE-T1S node. Starts or
+ * stops the lanes. A repeated command changes nothing.
+ */
+#define FRAME_LANE_CMD 0x250
+#define LANE_CMD_LEN   1
+
+/* LANE_CMD byte 0. */
+#define LANE_CMD_STOP 0
+#define LANE_CMD_RUN  1
 
 #endif /* FRAMES_H */
