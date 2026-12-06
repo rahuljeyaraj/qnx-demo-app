@@ -18,7 +18,9 @@ part. Before the demo, the Pi runs `start-demo.sh`
   PLCA on, as the coordinator with node ID 0. The bus plan is in
   [usage.md](usage.md#the-10base-t1s-bus).
 - Python 3 (`py -3` on Windows) and a clone of this repository, for the
-  music sender in `tools/`.
+  music sender and the bus filler in `tools/`.
+- For the PLCA scene, a PowerShell started with "Run as administrator",
+  in the clone's folder. Changing the EVB's settings needs it.
 
 ## 10BASE-T1S next to CAN
 
@@ -230,6 +232,68 @@ ffmpeg -i track.flac -ac 2 -ar 48000 -sample_fmt s16 track.wav
 Play it once from the laptop and set the volume by ear on the Pi
 ([usage.md](usage.md#the-sound-card)). Without a track,
 `py -3 tools/music-wav.py chords.wav` writes a test file of chords.
+
+## PLCA, two takes
+
+All three nodes share the same two wires. With PLCA, the nodes take
+turns in a fixed round, so each node waits at most one round, however
+full the bus is. The scene runs the same load twice, first without PLCA
+and then with it.
+
+### Take 1, without PLCA
+
+1. In the administrator PowerShell, turn PLCA off in every node:
+   ```powershell
+   .\tools\plca-bus.ps1 off
+   ```
+   It asks for the Pi's password. It switches the Pi, the 10BASE-T1S
+   node and then the EVB, and ends with `PLCA is off in every node`.
+2. In a terminal on the laptop, start the music:
+   ```sh
+   py -3 tools/music-send.py --loop track.wav
+   ```
+3. Tap "Gateway". The lanes flow.
+4. In the Pi's terminal, ping the node:
+   ```sh
+   SOCK=/alt ping 192.0.2.10
+   ```
+5. In a second terminal on the laptop, start the large download:
+   ```sh
+   py -3 tools/bus-fill.py
+   ```
+   It prints how much of the bus it fills. With the music, the bus is
+   close to full.
+6. Watch the lanes cross the middle, read the ping's times, and listen
+   to the music.
+7. Stop the download with Ctrl+C, then the music, then ping.
+
+### Take 2, with PLCA
+
+1. Turn PLCA on in every node:
+   ```powershell
+   .\tools\plca-bus.ps1 on
+   ```
+   It switches the EVB first, then the Pi and the node, and ends with
+   `PLCA is on in every node`.
+2. Do steps 2 to 7 of take 1 again.
+
+With PLCA, the columns cross the middle in step, the ping's times stay
+low and even, and the music plays on.
+
+Say that without PLCA a node sends when it finds the bus quiet. When two
+nodes send at once, both back off for a random time and try again, so
+nobody can say how long a node waits. With PLCA, every node gets its
+turn in each round. The download takes the turns of the laptop, and the
+lanes and the ping keep theirs.
+
+The download goes to an address that no node has. Every node's chip
+drops its frames, so it takes only the bus, not the nodes' processors.
+[usage.md](usage.md#filling-the-bus) says how.
+
+The bus stays as take 2 left it, with PLCA on. When the 10BASE-T1S node
+stops answering after take 1, the top rows of the CAN node's half stay
+red and ping gets no replies. Press the reset button of the node's XIAO
+ESP32S3. The node starts again with PLCA as it was last set.
 
 ## A hardware fault: the chip reset
 

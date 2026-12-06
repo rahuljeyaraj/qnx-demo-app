@@ -185,6 +185,7 @@ names (`/data/demo` by default), and run it as root.
 | `devs-lan865x.so` | Built from [qnx-t1s](https://github.com/rahuljeyaraj/qnx-t1s) 0.1.0 |
 | `t1s-setup.sh` | [config/t1s-setup.sh.example](../config/t1s-setup.sh.example) |
 | `chip-reset.sh` | [tools/chip-reset.sh](../tools/chip-reset.sh), for the chip reset only |
+| `plca.sh` | [tools/plca.sh](../tools/plca.sh), for the PLCA scene only |
 | `t1s-gateway` | Built from [qnx-t1s-can-gateway](https://github.com/rahuljeyaraj/qnx-t1s-can-gateway) 0.1.0 |
 | `gateway.conf` | [config/gateway.conf.example](../config/gateway.conf.example) |
 | `mtouch.conf` | `config/mtouch.conf.example` of [qnx-gt911](https://github.com/rahuljeyaraj/qnx-gt911), with `display` set to the display the app uses |
@@ -226,7 +227,7 @@ starts the module `demo` of `plms.conf`. It has four components.
 | Component | Runs | After each start |
 |---|---|---|
 | `can_sock` | The io-sock instance `/can` with QNX's SocketCAN module and the MCP2518FD driver | `can-setup.sh` sets the bit timing every node on the bus shares and brings `can0` up |
-| `t1s_sock` | The io-sock instance `/alt` with the 10BASE-T1S driver and `lan865x.conf` | `t1s-setup.sh` waits for `lan865x0`, gives it the address 192.0.2.1/24, and adds `qnxuser` to the access list of the instance's BPF device, `/alt/dev/bpf` |
+| `t1s_sock` | The io-sock instance `/alt` with the 10BASE-T1S driver and `lan865x.conf` | `t1s-setup.sh` waits for `lan865x0`, gives it the address 192.0.2.1/24, adds `qnxuser` to the access list of the instance's BPF device, `/alt/dev/bpf`, and publishes the sink address of the bus filler ([below](#filling-the-bus)) |
 | `t1s_gateway` | `t1s-gateway` with `gateway.conf`, as `qnxuser` (uid 1000) | |
 | `music_rx` | `music-rx -t /alt`, as `qnxuser` | |
 
@@ -291,7 +292,8 @@ The Pi and the EVB sit at the two ends of the bus, each with its
 terminator. The node sits in between, without one. Tools on the Pi reach
 the bus through the `SOCK` environment variable, for example
 `SOCK=/alt ifconfig lan865x0`. [demo.md](demo.md) has what the
-presenter types.
+presenter types. The PLCA scene turns PLCA off in every node and on
+again ([below](#plca-on-and-off)).
 
 ## Music over the 10BASE-T1S bus
 
@@ -558,6 +560,118 @@ py -3 tools/music-wav.py -k tone -s 600 tone.wav
 
 `-s` sets the length in seconds (32 by default) and `-r` the rate,
 44100 or 48000 (the default). The peak level is -12 dBFS.
+
+## Filling the bus
+
+[tools/bus-fill.py](../tools/bus-fill.py) plays a large download for
+the PLCA scene. It runs on the laptop with Python 3 and nothing else,
+and sends UDP datagrams through the EVB at a steady rate:
+
+```sh
+py -3 tools/bus-fill.py
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--rate` | `8000` | kbit/s on the bus, with the headers, preamble and gap between frames. With the music stream, the default is close to the whole bus. `10000` is the whole bus |
+| `--size` | `1472` | The UDP payload in bytes, 18 to 1472 |
+| `--to` | `192.0.2.99` | The sink address, below |
+| `--port` | `50030` | The UDP port |
+| `--from` | `192.0.2.2` | The laptop's address on the bus, the EVB's |
+| `--seconds` | | Stop after this many seconds. Otherwise it runs until Ctrl+C |
+
+It prints the rate it reached twice a second, and a summary at the end.
+"refused" counts the datagrams the laptop's network stack had no room
+for.
+
+The datagrams go to 192.0.2.99, an address that no node has. The Pi
+answers the laptop's ARP request for it with the MAC address
+`02:00:00:00:00:99`, which no node has either. `t1s-setup.sh` sets this
+up with `arp -s 192.0.2.99 02:00:00:00:00:99 pub only` each time `/alt`
+starts. So the frames fill the bus, and the address filter of every
+MAC-PHY drops them. Neither the Pi's processor nor the node's sees
+them, and the laptop needs no administrator rights. Do not send the
+load to a multicast group. Our driver takes every multicast frame, so
+the Pi would have to read each one over SPI.
+
+The laptop is one node of the bus. PLCA gives it one turn in each
+round, for all its frames. So the laptop's music and its replies to
+ping wait behind its own download. With `--rate 10000` the laptop's
+queue stays full.
+
+## PLCA on and off
+
+The PLCA scene of [demo.md](demo.md#plca-two-takes) runs the bus with
+and without PLCA. Each node has its own switch, and one script on the
+laptop runs all three.
+
+| Node | Off | On | Where |
+|---|---|---|---|
+| The Pi | `sudo /data/demo/plca.sh off` | `sudo /data/demo/plca.sh on` | The Pi's terminal |
+| The 10BASE-T1S node | `plca off` | `plca on` | The node's serial console |
+| The EVB | `.\tools\evb-plca.ps1 csma` | `.\tools\evb-plca.ps1 plca` | A PowerShell started with "Run as administrator" |
+| All three | `.\tools\plca-bus.ps1 off` | `.\tools\plca-bus.ps1 on` | The same PowerShell |
+
+Without its last word, each command shows the state, for example
+`plca` on the node's console. Without PLCA the nodes use CSMA/CD.
+
+### The Pi
+
+The driver reads its PLCA settings only when it loads.
+[tools/plca.sh](../tools/plca.sh) writes `hw.lan865x.plca_id` into
+`lan865x.conf`, 1 for on and 255 for off. Then it has `plms` start the
+component `t1s_sock` again, which is a new io-sock `/alt` with the
+driver. The component's task `setup`, `t1s-setup.sh`, gives `lan865x0`
+its address and publishes the sink address again. t1s-gateway,
+music-rx and demo-app open their sockets in `/alt` again by themselves.
+The Pi is off the bus for a moment. With PLCA on, the driver's link
+comes up once the coordinator's BEACONs arrive. The script waits for
+the address and the link, then shows the state. It runs as root.
+
+### The 10BASE-T1S node
+
+The node's MAC-PHY takes the change at once, and the node keeps it in
+flash for its next start. `plca on` goes back to the node ID of its
+settings, 2. The README of
+[t1s-node-esp32s3](https://github.com/rahuljeyaraj/t1s-node-esp32s3)
+describes the command.
+
+### The EVB
+
+The EVB's Windows driver keeps its 10BASE-T1S settings as advanced
+properties of the network adapter, which Device Manager also shows.
+[tools/evb-plca.ps1](../tools/evb-plca.ps1) sets them with
+`Set-NetAdapterAdvancedProperty`, starts the adapter again, and reads
+the values back.
+
+| Property | `plca` | `csma` |
+|---|---|---|
+| 10BASE-T1S Mode | PLCA | CSMA/CD |
+| 10BASE-T1S Local Node Id | 0 | not changed |
+| 10BASE-T1S Node Count | 8 | not changed |
+| 10BASE-T1S TO Timer | 32 | not changed |
+| 10BASE-T1S Max Burst Count | 0 | not changed |
+| 10BASE-T1S Burst Timer | 128 | not changed |
+| 10BASE-T1S Link Status Selection | Link Status reflects PLCA Status | User Configurable |
+| User Configurable Link Status | not changed | Link Up |
+
+Without PLCA there are no BEACONs, and a link that reflects PLCA status
+would stay down. So `csma` makes the link status the user's, and sets
+it up. `-WhatIf` shows what the script would set and changes nothing,
+also without administrator rights.
+
+### The order
+
+A bus where some nodes use PLCA and others CSMA/CD still carries
+frames, but it is neither. [tools/plca-bus.ps1](../tools/plca-bus.ps1)
+keeps that time short. For off, it switches the Pi, the node and then
+the EVB. For on, it switches the EVB first, because the Pi's link with
+PLCA on needs the BEACONs, then the Pi and the node. It asks for the
+Pi's password for `sudo`, and types the node's command on its serial
+port, `COM6` by default (`-Port`). Close any serial monitor on that
+port first. The script refuses while `bus-fill.py` runs. Under a heavy
+load on such a mixed bus, the node's MAC-PHY has stopped sending until
+the node was reset.
 
 ## Holding the MAC-PHY in reset
 

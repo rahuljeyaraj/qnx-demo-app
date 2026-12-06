@@ -40,6 +40,10 @@ driver of [qnx-tlv320aic3104](https://github.com/rahuljeyaraj/qnx-tlv320aic3104)
 The page shows what music-rx reports: the stream, its load on the bus,
 and its lost packets and underruns.
 
+For a scene on PLCA, the laptop loads the 10BASE-T1S bus like a large
+download with `tools/bus-fill.py`, and `tools/plca-bus.ps1` turns PLCA
+off and on again in all three nodes of the bus.
+
 The app draws with [LVGL](https://github.com/lvgl/lvgl) (MIT) into a QNX
 Screen window. LVGL is a git submodule. Touches come from QNX's mtouch
 service, for example with the GT911 driver from

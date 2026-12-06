@@ -90,6 +90,15 @@ The first release.
   `config/io-snd.conf.example`, in place of the system's io-snd, and
   sets its volume. `plms` runs music-rx as an ordinary user.
 - The presenter's guide for the music.
+- The PLCA scene. `tools/bus-fill.py` loads the 10BASE-T1S bus from the
+  laptop like a large download. Its UDP datagrams go to a sink address
+  that the Pi publishes in ARP with a MAC address no node has, so every
+  MAC-PHY drops them. The example `t1s-setup.sh` publishes it.
+  `tools/plca.sh` turns PLCA on or off on the Pi by having `plms` start
+  `/alt` again with a new `plca_id`. `tools/evb-plca.ps1` sets the PLCA
+  settings of the EVB-LAN8670-USB, and `tools/plca-bus.ps1` switches
+  all three nodes in an order that keeps the mixed bus short.
+- The presenter's guide for the PLCA scene.
 - Host tests of the light's frames and state, the ring's messages and
   state, the colour wheel, the gateway page's table, counts and
   LANE_CMD, and the music stream's packets, jitter buffer and status
