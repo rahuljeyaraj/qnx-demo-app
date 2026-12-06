@@ -1,0 +1,23 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * The screen, drawn with LVGL: one round button that shows the CAN node's
+ * light, and a line under it that says what the node reports.
+ *
+ * Called from the UI thread only, after disp_open().
+ */
+
+#ifndef UI_H
+#define UI_H
+
+#include "light.h"
+
+typedef void ui_tap_fn(void *arg);
+
+int ui_create(ui_tap_fn *on_tap, void *arg);
+void ui_show(enum light_view view, const struct light_state *s);
+
+#endif /* UI_H */
