@@ -8,12 +8,12 @@
 //
 //   plms -v -s demo /data/demo/plms.conf
 //
-// plms starts the two io-sock instances and t1s-gateway, and starts each
-// again when it ends without plms asking it to: after a crash, or a
-// kill from a shell. It waits wait_time milliseconds first. After
-// max_tries restarts in one run of plms it gives up, and the component
-// stays in the Fault state until it is started again. docs/usage.md
-// describes the set-up.
+// plms starts the two io-sock instances, t1s-gateway and music-rx, and
+// starts each again when it ends without plms asking it to: after a
+// crash, or a kill from a shell. It waits wait_time milliseconds first.
+// After max_tries restarts in one run of plms it gives up, and the
+// component stays in the Fault state until it is started again.
+// docs/usage.md describes the set-up.
 
 component "can_sock" {
     task "main" {
@@ -86,8 +86,30 @@ component "t1s_gateway" {
     start_sequence = ["main"]
 }
 
+component "music_rx" {
+    task "main" {
+        // The music receiver needs no root: a UDP socket in /alt, and
+        // the sound card, which io-snd opens to every user. The start
+        // script starts io-snd itself.
+        command = "/data/demo/music-rx"
+        args = "-t /alt"
+        user = "1000:1000"
+        exec()
+    }
+    task "recovery" {
+        repair = "RESTART"
+        max_tries = 5
+        wait_time = 3000
+    }
+    // Starts once the 10BASE-T1S bus has started. A restart of the bus
+    // leaves it running: it opens its socket again by itself.
+    depend = ["t1s_sock:stateless"]
+    start_sequence = ["main"]
+}
+
 module "demo" {
     "can_sock"
     "t1s_sock"
     "t1s_gateway"
+    "music_rx"
 }

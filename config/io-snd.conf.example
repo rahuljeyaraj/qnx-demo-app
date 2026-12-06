@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+# SPDX-License-Identifier: Apache-2.0
+#
+# io-snd configuration of the demo on the Raspberry Pi 4: the Seeed
+# ReSpeaker 2-Mics Pi HAT v2.0 with QNX's I2S driver bcm2711_pcm and the
+# TLV320AIC3104 mixer driver of qnx-tlv320aic3104. The start script
+# config/start-demo.sh.example starts io-snd with it, from
+# /data/demo/io-snd.conf, in place of the image's io-snd. music-rx plays
+# the music stream through it. docs/usage.md describes the set-up.
+
+[global]
+pool_name=below1G
+# DMA memory in KB: 260 for each PCM device, here playback and capture.
+pool_size=520
+
+[ctrl]
+name=bcm2711_pcm
+# The music stream and the test files are 16-bit. The I2S driver offers
+# one sample format at a time.
+formats=s16l
+# The range of rates the card offers; the highest one is where it starts.
+# Without rate it would start at 192000 Hz, which the codec cannot do.
+rate=8000:48000
+# DMA channels for playback and capture. On the QNX 8.0 Raspberry Pi 4
+# image, channels 0 to 3 are held by the SPI driver or kept by the
+# firmware, 4 is used by the graphics driver, 5 by the image's headphone
+# jack, and 6 and 9 are free. A shared channel makes playback click.
+tx_dma=9
+rx_dma=6
+# The codec drives the I2S bit and frame clocks.
+clk_mode=slave
+# Capture as well as playback, as the driver's example has it.
+rx_voices=2
+mixer_id=aic3104
+
+[mixer]
+id=aic3104
+# Loads sndrv-mixer-tlv320aic3104.so.
+name=tlv320aic3104
+# The codec is on /dev/i2c1 (GPIO2 and GPIO3), address 0x18, next to
+# the GT911 touch glass.
+i2cdev=1
+i2caddr=0x18
+# The HAT's 24.576 MHz oscillator feeds MCLK, and the codec is the I2S
+# clock master.
+clk_mode=master
+mclk=24576000
+# Logs each stream set-up and release and each control change, so
+# "slog2info | grep tlv320aic3104" shows the driver at work.
+verbose=1
