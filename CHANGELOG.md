@@ -54,5 +54,16 @@ The first release.
   process uses both buses.
 - `inject-touch`, a test tool built with `make tools`, which puts a
   finger on the display so the app can be tried without one.
+- A third page, "Gateway". It shows the routing table of t1s-gateway,
+  read from the gateway's own configuration file (option `-g`), and
+  counts the frames of each route from the copies the gateway sends to
+  its local feed. While the page is shown, the app sends LANE_CMD run
+  on CAN every second, and stop when the page goes, so the lanes of the
+  two nodes run only on this page.
+- The gateway in the example start script. It starts t1s-gateway as an
+  ordinary user, after adding that user to the access list of the BPF
+  device of `/alt`. The example configuration of the gateway has the
+  routes of the lanes, with a red timeout frame on each lane.
 - Host tests of the light's frames and state, the ring's messages and
-  state, and the colour wheel.
+  state, the colour wheel, and the gateway page's table, counts and
+  LANE_CMD.

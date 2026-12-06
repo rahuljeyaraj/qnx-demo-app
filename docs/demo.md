@@ -132,3 +132,52 @@ while the finger drags. Each colour is a UDP message from 192.0.2.1 to
 `docs/frames.md` of t1s-node-esp32s3 describes them.
 
 Tap "CAN light" to go back to the light on the CAN node.
+
+## The gateway
+
+The two grids of pixels stand side by side and make one picture, 16
+pixels wide and 8 high. The 10BASE-T1S node's grid is on the left, the
+CAN node's grid on the right. The gateway on the Pi joins the two buses.
+
+1. Tap "Gateway" at the top right of the touch screen. The page shows
+   the gateway's routing table, and both grids light up.
+2. The top three rows flow from left to right. The colours come from the
+   10BASE-T1S node and cross to the CAN node. The bottom three rows flow
+   from right to left, from the CAN node to the 10BASE-T1S node. Each
+   column that crosses the middle is one CAN frame, which the gateway
+   passed from one bus to the other.
+3. The table on the page is all the gateway does. It forwards each frame
+   by a fixed route and decides nothing. The counts go up as the frames
+   pass. `lane_cmd` is the command that runs the lanes, which the app
+   sends every second while the page is shown.
+
+### Pull the 10BASE-T1S node
+
+1. Pull the 10BASE-T1S node's two bus wires out of the breadboard.
+2. Within half a second the top rows of the CAN node's half fill with
+   red, one column at a time from the middle. The node's frames stopped
+   coming, so the gateway sent one fixed frame in their place. It is the
+   route's timeout frame, and it is red. On the page, the timeout frames
+   of `lane_to_can` go up by one.
+3. Plug the wires back in. New colours cross the middle again and push
+   the red out.
+
+Unplugging the node's power works the same way. When the power comes
+back, the node starts again, and the app's next LANE_CMD, within a
+second, starts its lanes.
+
+To rehearse without touching the bus, use the node's console commands
+`stop` and `start`, as for "Pull the node" above.
+
+Tap "CAN light" to leave the page. Both grids go dark.
+
+### Before the demo, check the picture
+
+Each grid is a chain of 64 pixels, and the way the chain runs depends on
+how the grid is mounted. Each node keeps the layout of its grid in
+flash. To check or set it, open the node's serial console and type
+`grid`. The grid shows its chain pattern, and the node says how to read
+it and set the layout with `grid <corner> <way> [serp]`. `grid check`
+then shows white at the top left, red along the top and blue down the
+left side. `grid off` goes back to the lanes. The READMEs of
+t1s-node-esp32s3 and can-node-rp2350 describe the command.

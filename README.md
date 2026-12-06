@@ -7,9 +7,10 @@ SPDX-License-Identifier: Apache-2.0
 
 A touch screen app for QNX 8.0 on the Raspberry Pi 4. It turns the ring
 light on a CAN node on and off, and it sets the colour of the ring on a
-10BASE-T1S node. It shows each ring as its node reports it.
+10BASE-T1S node. It shows each ring as its node reports it. It also
+shows the routing table of the gateway between the two buses.
 
-The screen has two pages, with tabs at the top right. The first page
+The screen has three pages, with tabs at the top right. The first page
 has one round button. A tap sends a command over CAN. The button changes
 only when the node's state report comes back: lit in the light's colour
 when the light is on, grey when it is off. So the screen also follows a
@@ -20,6 +21,15 @@ The second page has a colour wheel with a brightness slider. While a
 finger drags on it, the app sends the newest colour in a UDP message
 over the 10BASE-T1S bus, at a steady pace. A swatch shows the colour
 the node reports back.
+
+The third page shows the routing table of
+[t1s-gateway](https://github.com/rahuljeyaraj/qnx-t1s-can-gateway),
+which forwards frames between the CAN bus and the 10BASE-T1S bus. The
+app reads the table from the gateway's configuration file, and counts
+the frames of each route from the copies the gateway sends it. While
+the page is shown, the app runs the lanes of the two nodes: colours
+that flow across the nodes' grids of pixels, one CAN frame per column,
+through the gateway.
 
 The app draws with [LVGL](https://github.com/lvgl/lvgl) (MIT) into a QNX
 Screen window. LVGL is a git submodule. Touches come from QNX's mtouch
@@ -67,12 +77,13 @@ says what you need. `make check` runs the host tests, which need no SDP.
 
 ```sh
 demo-app [-v] [-c rrggbb] [-d display] [-i interface] [-s prefix]
-         [-t prefix] [-n address] [-p port]
+         [-t prefix] [-n address] [-p port] [-g file]
 ```
 
 By default the app uses `can0` in the io-sock instance `/can`, the
-10BASE-T1S node at 192.0.2.10 through the io-sock instance `/alt`, and
-the first display with a monitor attached. [docs/usage.md](docs/usage.md)
+10BASE-T1S node at 192.0.2.10 through the io-sock instance `/alt`, the
+gateway's configuration in `/data/demo/gateway.conf`, and the first
+display with a monitor attached. [docs/usage.md](docs/usage.md)
 describes the options, what the Pi must run first, the start script of
 the demo [config/start-demo.sh.example](config/start-demo.sh.example),
 the log and the checks on the Pi. [docs/demo.md](docs/demo.md) says

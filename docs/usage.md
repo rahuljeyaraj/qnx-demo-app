@@ -9,7 +9,7 @@ SPDX-License-Identifier: Apache-2.0
 
 ```
 demo-app [-v] [-c rrggbb] [-d display] [-i interface] [-s prefix]
-         [-t prefix] [-n address] [-p port]
+         [-t prefix] [-n address] [-p port] [-g file]
 demo-app -V
 ```
 
@@ -22,6 +22,7 @@ demo-app -V
 | `-t prefix` | `/alt` | The io-sock instance of the 10BASE-T1S interface. An empty prefix keeps `SOCK`, as for `-s` |
 | `-n address` | `192.0.2.10` | The IPv4 address of the 10BASE-T1S node |
 | `-p port` | `50010` | The UDP port of the ring on that node |
+| `-g file` | `/data/demo/gateway.conf` | The configuration file of t1s-gateway, for the page "Gateway" |
 | `-v` | | Verbose: log every touch and every colour the ring reports too, and write every log message to stderr |
 | `-V` | | Print the version and exit |
 
@@ -36,8 +37,9 @@ app then tries again, as when the instance stops.
 
 ## What the screen shows
 
-The screen has two pages. The tabs at the top right, "CAN light" and
-"Ambient light", switch between them. The app starts on "CAN light".
+The screen has three pages. The tabs at the top right, "CAN light",
+"Ambient light" and "Gateway", switch between them. The app starts on
+"CAN light".
 
 ### CAN light
 
@@ -83,6 +85,54 @@ The app sends from a socket in the instance of `-t`, bound to a port the
 stack picks. It takes answers only from the address of `-n` and the port
 of `-p`.
 
+### Gateway
+
+The page shows the routing table of
+[t1s-gateway](https://github.com/rahuljeyaraj/qnx-t1s-can-gateway), the
+gateway between the CAN bus and the 10BASE-T1S bus. The app reads it
+from the gateway's own configuration file, the file of `-g`, when it
+starts. So the page shows the routes the gateway runs. There is one row
+for each route, in the file's order.
+
+| Column | Meaning |
+|---|---|
+| Route | The route's name |
+| From | The bus the route takes frames from, and their identifier, with the mask and `eff` when the file gives them |
+| To | The buses the route sends the frames to. A route with `id` adds "as" and the new identifier |
+| Timeout | How long the route's source may be quiet before the gateway sends the timeout frame, or "none" |
+| Timeout frame | The bytes of the timeout frame |
+| Frames | The route's frames since the page opened, timeout frames included |
+| Timeout frames | The route's timeout frames since the page opened |
+
+The gateway sends a copy of each frame a route sends to `local` to UDP
+port `local_port` on the loopback address. The page counts these
+copies. It puts each on the first route in the file that sends to
+`local` and matches the frame's identifier, as the gateway picks it. A
+copy whose bytes are the route's timeout frame counts as a timeout frame
+too. A route that does not send to `local` has no counts. The counts
+start at 0 each time the page opens, and change on the screen at most
+four times a second.
+
+The copies arrive in the io-sock instance the gateway started in. The
+app takes them in the instance it started in, which is the one `SOCK`
+names or the main one. So both must start the same way. The start
+script starts both without `SOCK`.
+
+When the file cannot be read, the page says why instead of showing the
+table.
+
+While the page is shown, the app runs the lanes of the two nodes. It
+sends LANE_CMD run (identifier 0x250, byte 0 is 1) on CAN at once and
+then every second. The CAN node takes it from the bus, and the route
+`lane_cmd` passes it on to the 10BASE-T1S node. Because it repeats, a
+node that started again, after a replug, runs its lanes again within a
+second. When another page is shown, the app sends LANE_CMD stop (byte 0
+is 0) three times, a second apart. It sends the same stops when it
+starts, since it starts on another page. Both nodes take a repeated
+command without a change. `docs/frames.md` of
+[can-node-rp2350](https://github.com/rahuljeyaraj/can-node-rp2350)
+describes LANE_CMD and the lanes.
+
 ## What the Pi runs first
 
 The app needs Screen, a touch service and a CAN interface. The rest of
@@ -101,15 +151,17 @@ names (`/data/demo` by default), and run it as root.
 | `mods-can.so`, `devs-can-mcp25xxfd.so`, `canctrl` | Built from [qnx/socketcan](https://github.com/qnx/socketcan) |
 | `lan865x.conf` | [config/lan865x.conf.example](../config/lan865x.conf.example) |
 | `devs-lan865x.so` | Built from [qnx-t1s](https://github.com/rahuljeyaraj/qnx-t1s) 0.1.0 |
+| `t1s-gateway` | Built from [qnx-t1s-can-gateway](https://github.com/rahuljeyaraj/qnx-t1s-can-gateway) 0.1.0 |
+| `gateway.conf` | [config/gateway.conf.example](../config/gateway.conf.example) |
 | `mtouch.conf` | `config/mtouch.conf.example` of [qnx-gt911](https://github.com/rahuljeyaraj/qnx-gt911), with `display` set to the display the app uses |
 | `libmtouch-gt911.so` | Built from qnx-gt911 |
 | `demo-app` | This repository |
 
-The script does six things, in this order.
+The script does seven things, in this order.
 
-1. It stops `demo-app`, every mtouch, the io-sock instances `/alt` and
-   `/can`, and the SPI driver, so it can be run again on a running Pi.
-   The users of a bus go first, then the bus.
+1. It stops `demo-app`, `t1s-gateway`, every mtouch, the io-sock
+   instances `/alt` and `/can`, and the SPI driver, so it can be run
+   again on a running Pi. The users of a bus go first, then the bus.
 2. It starts the SPI driver again with `spi.conf`. The driver reads its
    configuration only at start-up.
 3. It starts the io-sock instance `/can` with QNX's SocketCAN module
@@ -118,13 +170,25 @@ The script does six things, in this order.
 4. It starts the io-sock instance `/alt` with the 10BASE-T1S driver and
    `lan865x.conf`, waits for `lan865x0`, and gives it the address
    192.0.2.1/24.
-5. It starts mtouch with the GT911 driver, in place of the system's.
+5. It starts `t1s-gateway` with `gateway.conf` as the user `GW_USER`,
+   `qnxuser` by default. The gateway sends and takes raw Ethernet
+   frames through the BPF device of `/alt`, `/alt/dev/bpf`. io-sock
+   makes that device for root alone each time `/alt` starts, so the
+   script first adds `GW_USER` to its access list with `setfacl`. The
+   gateway needs no root for anything else. It opens a bus again by
+   itself when the bus comes back, but after a new start of `/alt` it
+   needs the access list set again.
+6. It starts mtouch with the GT911 driver, in place of the system's.
    Only one mtouch can serve Screen.
-6. It starts `demo-app` as an ordinary user.
+7. It starts `demo-app` as an ordinary user.
 
 It writes what it did to `start-demo.log` in the same directory. When a
 bus does not come up, the log says so and the script goes on. A reboot
 puts the image's own SPI driver set-up and mtouch back.
+
+The routes in `gateway.conf` pass the lanes between the CAN node and
+the 10BASE-T1S node, and the gateway's `docs/usage.md` describes each
+key. The gateway logs to slog2 (`slog2info -b t1s_gateway`).
 
 The CAN board shares SPI0 with the 10BASE-T1S board, so the 10BASE-T1S
 driver must use the SPI controller's chip select, not a GPIO one.
@@ -164,6 +228,8 @@ light: off, ffb400, set by a LIGHT_CMD
 page: Ambient light
 ring: colour, ff5c5c
 wheel: drag of ...
+page: Gateway
+lanes: LANE_CMD run, again every second while the page is shown
 ```
 
 | Message | Meaning |
@@ -180,11 +246,17 @@ wheel: drag of ...
 | `udp: /alt: ...; trying again`, `udp: /alt: open again` | The app could not make its socket in the 10BASE-T1S instance, then could again. It tries again with each message it sends |
 | `ring: bad RING_STATE dropped` | A RING_STATE was too short or had a value the message does not allow |
 | `wheel: drag of ...` | A finger lifted from the wheel or the slider. It says how long the drag took, how many colours the wheel gave, how many RING_SETs went out, how many of them the node answered, and the shortest and longest time to an answer |
+| `gateway: 3 routes from ..., copies on port 17221` | The app read the gateway's routing table at start-up |
+| `gateway: ...: ...` | It could not, and why. The page says the same |
+| `feed: taking the gateway's copies on 127.0.0.1:17221` | The socket for the copies is open |
+| `feed: 127.0.0.1:17221: ...; trying again` | It could not open that socket. It tries again every second and logs again only when the cause changes |
+| `lanes: LANE_CMD run, ...`, `lanes: LANE_CMD stop` | The page "Gateway" was shown or left |
+| `lanes: LANE_CMD not sent: ...` | A LANE_CMD did not go out. Logged again only when the cause changes |
 | `touch down: ...`, `touch move: ...`, `touch up: ...` | With `-v`: each touch and where it was |
 
 At exit, after a signal, it logs how many taps, reports and bad reports
-it saw, and how many RING_SETs, RING_GETs, RING_STATEs and bad
-RING_STATEs.
+it saw, how many RING_SETs, RING_GETs, RING_STATEs and bad RING_STATEs,
+and how many LANE_CMDs it sent.
 
 ## Checks on the Pi
 
@@ -214,6 +286,22 @@ The checks of the ambient light need the 10BASE-T1S node on the bus.
 | On the node's console, `stop` | The ring turns red. After 1.5 s the screen says "No answer from the T1S node" |
 | Then `start` | Within a second of the link coming up, the swatch shows the link colour |
 | Tap the tab "CAN light" | The light's page shows as before, and a tap on its button still works |
+
+The checks of the gateway need both nodes and the gateway running.
+`can-read` and `can-write` come from qnx/socketcan and run with
+`SOCK=/can`. The node's console is the 10BASE-T1S node's USB serial
+port; its `lanes` command prints the counters of its lanes. The CAN
+node's `s` does the same on its USB serial port.
+
+| Check | Passes when |
+|---|---|
+| Tap the tab "Gateway" | The page shows the three routes of `gateway.conf`. The log has `page: Gateway` and `lanes: LANE_CMD run, ...`. Within a second both grids fill with colours, and the counts of `lane_to_can` and `lane_to_t1s` go up by about eight a second and `lane_cmd` by one |
+| `can-read` on 0x150 and 0x350 for a minute | Both come every 125 ms with sequence numbers one apart |
+| After some minutes, `lanes` on the 10BASE-T1S node and `s` on the CAN node | `lost 0` on both. The counts of LANE_T1S and LANE_CAN each node sent and took agree |
+| On the 10BASE-T1S node's console, `stop` | Within about half a second, `lane_to_can` counts one timeout frame and the CAN node's half of the picture fills with red, one column per lane step |
+| Then `start` | Within a second of the link coming up the node's columns cross again and push the red out |
+| Tap the tab "CAN light" | The log has `lanes: LANE_CMD stop`. Both grids go dark. Half a second later the gateway sends the timeout frame of each lane once. Each node counts it under "while stopped" |
+| `kill -HUP` the gateway's process | Its log (`slog2info -b t1s_gateway`) has the counters of each bus and route since the last start or SIGHUP, with `self 0`. So the gateway did not take its own frames back. It then reads its file again and starts the counters afresh |
 
 The checks of the 10BASE-T1S bus, with the three nodes on it, run as
 the ordinary user unless they say root.
@@ -249,9 +337,10 @@ The finger goes down at the first point, moves through the others, one
 every `-i` milliseconds (default 20), and lifts at the last. One point
 is a tap. Points are in the display's pixels. For example, on a
 1920x1080 display, this taps the tab "Ambient light", then drags across
-the wheel from red to cyan:
+the wheel from red to cyan, then taps the tab "Gateway":
 
 ```sh
-inject-touch 1728,93
+inject-touch 1532,93
 inject-touch -i 10 633,300 633,400 633,500 633,600 633,700
+inject-touch 1766,93
 ```
