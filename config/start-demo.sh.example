@@ -1,0 +1,112 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+# SPDX-License-Identifier: Apache-2.0
+#
+# Starts everything the demo needs on the Raspberry Pi 4, then the app.
+# Run it as root. It can be run again on a running Pi: it first stops what
+# an earlier run started. docs/usage.md describes each step and where
+# each file comes from.
+#
+#   1. Stops demo-app, mtouch, the io-sock instances /alt and /can, and
+#      the SPI driver.
+#   2. The SPI driver, with bus 0 device 0 set for the CAN board.
+#   3. The CAN io-sock instance /can, and the bit timing of the bus.
+#   4. The 10BASE-T1S io-sock instance /alt, and the Pi's address on it.
+#   5. mtouch with the GT911 touch driver, in place of the system's.
+#   6. demo-app, as an ordinary user.
+#
+# Only the SPI driver must start. When a bus does not come up, the script
+# says so in the log and goes on, so that the rest of the demo still runs.
+
+# Directory with spi.conf, can.conf, can-setup.sh, mods-can.so,
+# devs-can-mcp25xxfd.so, canctrl, lan865x.conf, devs-lan865x.so,
+# mtouch.conf, libmtouch-gt911.so and demo-app.
+D=/data/demo
+# The user demo-app and mtouch run as. It must be allowed to use Screen.
+APP_USER=qnxuser
+# The 10BASE-T1S io-sock instance, its interface and the Pi's address.
+T1S_SOCK=/alt
+T1S_IF=lan865x0
+T1S_ADDR=192.0.2.1/24
+# For the awk conditions below.
+export D T1S_SOCK
+
+exec >>$D/start-demo.log 2>&1 </dev/null
+echo "$(date): start-demo"
+
+# Prints the IDs of the processes whose command line matches the awk
+# condition $1. In it, $2 is the program and $0 the whole command line.
+pids() {
+	pidin -F "%a %A" | awk "$1 { print \$1 }"
+}
+
+# Stops the processes with the IDs given and waits until they are gone,
+# up to 5 s each. Then it kills them.
+stop() {
+	for p in "$@"; do
+		echo "stopping $(pidin -p $p -F '%A' | tail -1), process $p"
+		kill $p
+	done
+	for p in "$@"; do
+		i=0
+		while kill -0 $p 2>/dev/null; do
+			i=$((i + 1))
+			if [ $i -gt 50 ]; then
+				echo "process $p did not stop; killing it"
+				kill -9 $p
+				break
+			fi
+			sleep 0.1
+		done
+	done
+}
+
+# 1. The users of a bus first, then the bus. Only one mtouch can serve
+# Screen, so the system's goes too.
+stop $(pids '$2 == (ENVIRON["D"] "/demo-app")')
+stop $(pids '$2 ~ /(^|\/)mtouch$/')
+stop $(pids '$2 ~ /(^|\/)io-sock$/ &&
+    $0 ~ ("prefix=" ENVIRON["T1S_SOCK"] "(,| |$)")')
+stop $(pids '$2 ~ /(^|\/)io-sock$/ && $0 ~ /prefix=\/can(,| |$)/')
+stop $(pids '$2 ~ /(^|\/)spi-bcm2711$/')
+
+# 2. The SPI driver reads its configuration only at start-up. Started as
+# the image starts it: as root in group spi (524), so the devices it makes
+# belong to that group.
+on -u 0:524 spi-bcm2711 -c $D/spi.conf &
+if ! waitfor /dev/io-spi/spi0/dev0 10; then
+	echo "spi-bcm2711 did not start"
+	exit 1
+fi
+
+# 3. can-setup.sh waits for the instance, then sets the bit timing that
+# every node on the bus shares and brings can0 up.
+io-sock -m $D/mods-can.so -d $D/devs-can-mcp25xxfd.so \
+    -o prefix=/can,config=$D/can.conf &
+if ! sh $D/can-setup.sh; then
+	echo "the CAN bus did not come up"
+fi
+
+# 4. The driver makes the interface a moment after the instance's socket
+# appears, or not at all when the MAC-PHY does not answer. A new instance
+# has no address. The tasks "main" and "addr" of the plms component in
+# qnx-t1s's docs/usage.md do the same two steps.
+io-sock -o prefix=$T1S_SOCK,config=$D/lan865x.conf -d $D/devs-lan865x.so &
+i=0
+if waitfor $T1S_SOCK/dev/socket 10; then
+	while ! SOCK=$T1S_SOCK ifconfig $T1S_IF >/dev/null 2>&1 &&
+	    [ $i -lt 100 ]; do
+		i=$((i + 1))
+		sleep 0.1
+	done
+fi
+if ! SOCK=$T1S_SOCK ifconfig $T1S_IF $T1S_ADDR up; then
+	echo "the 10BASE-T1S bus did not come up"
+fi
+
+# 5. mtouch takes the GT911 driver from $D.
+LD_LIBRARY_PATH=$D:$LD_LIBRARY_PATH mtouch -c $D/mtouch.conf -U $APP_USER &
+
+# 6. The app needs no root.
+on -u $APP_USER $D/demo-app &
+echo "demo-app started, process $!"

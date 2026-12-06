@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+# SPDX-License-Identifier: Apache-2.0
+#
+# io-sock configuration file of the 10BASE-T1S driver devs-lan865x.so
+# from qnx-t1s, for the Pi in the demo. The start script
+# config/start-demo.sh.example loads the driver into the io-sock instance
+# /alt with this file:
+#
+#   io-sock -o prefix=/alt,config=/data/demo/lan865x.conf -d /data/demo/devs-lan865x.so
+#
+# Format, set by io-sock: one name="value" per line with no spaces, and
+# comment lines starting with '#'. qnx-t1s's config/lan865x.conf.example
+# and docs/usage.md describe every setting. The driver reads them when it
+# loads.
+
+# The Two-Wire ETH Click on SPI0, chip select CE1.
+hw.lan865x.spi="/dev/io-spi/spi0/dev1"
+hw.lan865x.spi_hz="20000000"
+hw.lan865x.irq_gpio="6"
+hw.lan865x.reset_gpio="5"
+
+# The SPI controller drives chip select. The CAN board shares SPI0 on CE0,
+# so the driver must not drive CE1 as a GPIO itself.
+hw.lan865x.cs_gpio="-1"
+
+# The Pi's address on the bus. Every node needs its own.
+hw.lan865x.mac="02:00:00:00:00:01"
+
+# PLCA: the Pi is follower 1. The coordinator, ID 0, is the laptop's
+# EVB-LAN8670-USB; the T1S node is ID 2. The transmit opportunity timer
+# is the same on every node.
+hw.lan865x.plca_id="1"
+hw.lan865x.plca_count="8"
+hw.lan865x.plca_to="32"
+
+# Log the settings at load, and the interface going up and down.
+hw.lan865x.verbose="1"

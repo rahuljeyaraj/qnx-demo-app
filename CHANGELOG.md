@@ -32,6 +32,12 @@ The first release.
   again when the CAN interface comes back.
 - Options for the light's colour, the display, the CAN interface and
   its io-sock instance, and verbose logging to slog2 and stderr.
-- An example start script that sets up SPI, the CAN io-sock instance and
-  its bit timing, mtouch with the GT911 driver, and starts the app.
+- An example start script for the demo. It sets up SPI, the CAN io-sock
+  instance and its bit timing, the 10BASE-T1S io-sock instance with the
+  driver of qnx-t1s and the Pi's address, mtouch with the GT911 driver,
+  and starts the app. It first stops what an earlier run started, so it
+  can be run again on a running Pi.
+- The example configuration of the 10BASE-T1S driver for the demo: PLCA
+  node ID 1, and the SPI controller's chip select, because the CAN board
+  shares SPI0.
 - Host tests of the light's frames and state.

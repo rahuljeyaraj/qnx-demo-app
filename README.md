@@ -40,6 +40,7 @@ a GT911 touch glass under our touch driver and the CAN node:
 | Display | Any HDMI display; the layout follows its size |
 | Touch | Any touch screen with an mtouch driver, such as a GT911 glass; or a USB mouse |
 | CAN | Microchip MCP2518FD board (Soldered 333020) on SPI0, with QNX's `can-mcp25xxfd` driver |
+| 10BASE-T1S | MikroElektronika Two-Wire ETH Click (LAN8651) on SPI0, with the driver of [qnx-t1s](https://github.com/rahuljeyaraj/qnx-t1s), which the demo's start script loads |
 | Node | XIAO RP2350 with the can-node-rp2350 firmware |
 
 ## Building
@@ -61,9 +62,9 @@ demo-app [-v] [-c rrggbb] [-d display] [-i interface] [-s prefix]
 
 By default the app uses `can0` in the io-sock instance `/can`, and the
 first display with a monitor attached. [docs/usage.md](docs/usage.md)
-describes the options, what the Pi must run first, the start script
-[config/start-light.sh.example](config/start-light.sh.example), the log
-and the checks on the Pi.
+describes the options, what the Pi must run first, the start script of
+the demo [config/start-demo.sh.example](config/start-demo.sh.example),
+the log and the checks on the Pi.
 
 ## Licence
 

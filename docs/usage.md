@@ -43,40 +43,64 @@ on it, and changes colour only when the node's LIGHT_STATE comes.
 
 ## What the Pi runs first
 
-The app needs Screen, a touch service and a CAN interface. The Raspberry
-Pi 4 Quick Start Target Image starts Screen and an mtouch for USB touch
-screens. The rest comes from the start script
-[config/start-light.sh.example](../config/start-light.sh.example). Copy
-it to the Pi as `start-light.sh`, put these files in the directory its
-`D` names (`/data/demo` by default), and run it as root.
+The app needs Screen, a touch service and a CAN interface. The rest of
+the demo also needs the 10BASE-T1S interface. The Raspberry Pi 4 Quick
+Start Target Image starts Screen and an mtouch for USB touch screens.
+The rest comes from the start script
+[config/start-demo.sh.example](../config/start-demo.sh.example). Copy it
+to the Pi as `start-demo.sh`, put these files in the directory its `D`
+names (`/data/demo` by default), and run it as root.
 
 | File | From |
 |---|---|
-| `spi.conf` | The image's `/system/etc/config/spi/spi.conf`, with bus 0 device `dev0` set to SPI mode 0 (`cpha=0`, `cpol=0`) and 8-bit words (`word_width=8`) for the CAN board |
+| `spi.conf` | The image's `/system/etc/config/spi/spi.conf`, with bus 0 device `dev0` set to SPI mode 0 (`cpha=0`, `cpol=0`) and 8-bit words (`word_width=8`) for the CAN board. Device `dev1`, the 10BASE-T1S board, stays as the image has it. Its driver sets the SPI mode and clock itself |
 | `can.conf` | `config/can.conf.example` of [qnx-t1s-can-gateway](https://github.com/rahuljeyaraj/qnx-t1s-can-gateway) |
 | `can-setup.sh` | `config/can-setup.sh.example` of qnx-t1s-can-gateway, with its `D` set to the same directory |
 | `mods-can.so`, `devs-can-mcp25xxfd.so`, `canctrl` | Built from [qnx/socketcan](https://github.com/qnx/socketcan) |
+| `lan865x.conf` | [config/lan865x.conf.example](../config/lan865x.conf.example) |
+| `devs-lan865x.so` | Built from [qnx-t1s](https://github.com/rahuljeyaraj/qnx-t1s) 0.1.0 |
 | `mtouch.conf` | `config/mtouch.conf.example` of [qnx-gt911](https://github.com/rahuljeyaraj/qnx-gt911), with `display` set to the display the app uses |
 | `libmtouch-gt911.so` | Built from qnx-gt911 |
 | `demo-app` | This repository |
 
-The script does four things, in this order.
+The script does six things, in this order.
 
-1. It starts the SPI driver again with `spi.conf`. The driver reads its
+1. It stops `demo-app`, every mtouch, the io-sock instances `/alt` and
+   `/can`, and the SPI driver, so it can be run again on a running Pi.
+   The users of a bus go first, then the bus.
+2. It starts the SPI driver again with `spi.conf`. The driver reads its
    configuration only at start-up.
-2. It starts the io-sock instance `/can` with QNX's SocketCAN module
+3. It starts the io-sock instance `/can` with QNX's SocketCAN module
    and the MCP2518FD driver, and runs `can-setup.sh`. That script sets
    the bit timing every node on the bus shares and brings `can0` up.
-3. It stops the system's mtouch and starts one with the GT911 driver.
+4. It starts the io-sock instance `/alt` with the 10BASE-T1S driver and
+   `lan865x.conf`, waits for `lan865x0`, and gives it the address
+   192.0.2.1/24.
+5. It starts mtouch with the GT911 driver, in place of the system's.
    Only one mtouch can serve Screen.
-4. It starts `demo-app` as an ordinary user.
+6. It starts `demo-app` as an ordinary user.
 
-It writes what it did to `start-light.log` in the same directory. A
-reboot puts the image's own SPI driver set-up and mtouch back.
+It writes what it did to `start-demo.log` in the same directory. When a
+bus does not come up, the log says so and the script goes on. A reboot
+puts the image's own SPI driver set-up and mtouch back.
 
-If a 10BASE-T1S board shares SPI0 with the CAN board, its driver must
-use the SPI controller's chip select, not a GPIO one: see "A CAN board"
-in qnx-t1s-can-gateway's `docs/usage.md`.
+The CAN board shares SPI0 with the 10BASE-T1S board, so the 10BASE-T1S
+driver must use the SPI controller's chip select, not a GPIO one.
+`lan865x.conf` sets `hw.lan865x.cs_gpio="-1"`. See "A CAN board" in
+qnx-t1s-can-gateway's `docs/usage.md`.
+
+## The 10BASE-T1S bus
+
+| Node | Interface | Address | PLCA node ID |
+|---|---|---|---|
+| The laptop's EVB-LAN8670-USB | The adapter in the laptop's OS | 192.0.2.2 | 0, the coordinator |
+| The Pi | `lan865x0` in the io-sock instance `/alt` | 192.0.2.1, MAC `02:00:00:00:00:01` | 1 |
+| The 10BASE-T1S node, with [t1s-node-esp32s3](https://github.com/rahuljeyaraj/t1s-node-esp32s3) | | 192.0.2.10, MAC `02:00:00:00:00:0a` | 2 |
+
+The Pi and the EVB sit at the two ends of the bus, each with its
+terminator. The node sits in between, without one. Tools on the Pi reach
+the bus through the `SOCK` environment variable, for example
+`SOCK=/alt ifconfig lan865x0`.
 
 ## The log
 
@@ -121,3 +145,22 @@ Each check says what passes.
 | Press the node's button | The ring turns over and the screen follows, with "Set by the node's button" |
 | Unplug the node from the bus | After 1.5 s the screen says "No answer from the CAN node"; a tap changes nothing on the screen |
 | Plug it back in | Within a second the button shows the light again |
+
+The checks of the 10BASE-T1S bus, with the three nodes on it, run as
+the ordinary user unless they say root.
+
+| Check | Passes when |
+|---|---|
+| `SOCK=/alt ifconfig lan865x0` | It shows `inet 192.0.2.1` and `status: active` |
+| `SOCK=/alt ping -c 20 192.0.2.10`, then the same to `192.0.2.2` | 20 of 20 replies from each |
+| From the laptop, ping 192.0.2.10 and 192.0.2.1 | Every reply arrives |
+| Run `start-demo.sh` again | The log names each process it stopped, and every check above passes again |
+| As root, `SOCK=/alt ping -f -s 1472 192.0.2.10` for a minute, while `can-write` sends a LIGHT_CMD every half second | The ring and the screen follow every command. ping loses no more than the request in flight when it stops. `SOCK=/alt netstat -in` shows no `Ierrs` or `Oerrs` on `lan865x0` |
+| `SOCK=/alt sysctl hw.lan865x.stats` after that | `bus_errors`, `ctrl_hdr_bad`, `ftr_parity` and `resets` are 0. `data_hdr_bad`, `hdre` and `rx_incomplete` can count a few (below) |
+
+The image's SPI driver gives the MAC-PHY no set-up time between chip
+select and the first clock edge (qnx-t1s's `docs/hardware-setup.md`,
+"SPI driver"). So now and then the MAC-PHY reads the first header of a
+transfer as damaged. The driver sends the transfer again. A frame the
+MAC-PHY was receiving at that moment can be lost, and `rx_incomplete`
+counts it.
