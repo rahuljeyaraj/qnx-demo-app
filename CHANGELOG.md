@@ -99,6 +99,9 @@ The first release.
   settings of the EVB-LAN8670-USB, and `tools/plca-bus.ps1` switches
   all three nodes in an order that keeps the mixed bus short.
 - The presenter's guide for the PLCA scene.
+- The presenter's guide as one script in the order of the demo, from
+  the CAN light to the touch glass, with what to say in each scene and
+  what to do before the demo and before each take.
 - The demo's `spi.conf` sets the SPI driver's log to errors only
   (`verbose=2`), so that it keeps them.
 - Host tests of the light's frames and state, the ring's messages and

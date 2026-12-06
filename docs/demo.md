@@ -5,9 +5,26 @@ SPDX-License-Identifier: Apache-2.0
 
 # Running the demo
 
-What the presenter does on the laptop and the touch screen, part by
-part. Before the demo, the Pi runs `start-demo.sh`
-([usage.md](usage.md#what-the-pi-runs-first)).
+What the presenter does and says, scene by scene, in the order of the
+demo. Each scene has one message.
+
+1. [The CAN light](#the-can-light). The screen shows the light only as
+   the node reports it.
+2. [10BASE-T1S next to CAN](#10base-t1s-next-to-can). A new bus joins
+   CAN at the edge, with our driver.
+3. [The ambient light](#the-ambient-light). The touch screen drives a
+   light over 10BASE-T1S, live.
+4. [The gateway](#the-gateway). The Pi only forwards frames between the
+   buses, by a fixed table.
+5. [A hardware fault](#a-hardware-fault-the-chip-reset). Our driver
+   brings the chip back by itself.
+6. [A crash](#a-crash-kill-the-10base-t1s-network-stack). QNX starts the
+   crashed network stack again, and nothing else stops.
+7. [Music](#music-over-the-10base-t1s-bus). The same bus carries a
+   real-time media stream.
+8. [PLCA, two takes](#plca-two-takes). PLCA gives every node a bounded
+   wait on a full bus.
+9. [The touch glass](#the-touch-glass). The touch driver is ours too.
 
 ## The laptop
 
@@ -20,12 +37,87 @@ part. Before the demo, the Pi runs `start-demo.sh`
 - Python 3 (`py -3` on Windows) and a clone of this repository, for the
   music sender and the bus filler in `tools/`.
 - For the PLCA scene, a PowerShell started with "Run as administrator",
-  in the clone's folder. Changing the EVB's settings needs it.
+  in the clone's folder. Changing the EVB's settings needs it. No serial
+  monitor may hold the 10BASE-T1S node's port.
+
+## Before the demo
+
+Do these once, at the place of the demo.
+
+1. Check the picture of the gateway. Each grid is a chain of 64 pixels,
+   and the way the chain runs depends on how the grid is mounted. Each
+   node keeps the layout of its grid in flash. On each node's serial
+   console, type `grid check`. It shows white at the top left, red
+   along the top and blue down the left side. If it does not, type
+   `grid`. The grid shows its chain pattern, and the node says how to
+   read it and set the layout with `grid <corner> <way> [serp]`.
+   `grid off` goes back to the lanes. The READMEs of t1s-node-esp32s3
+   and can-node-rp2350 describe the command.
+2. Pick the track. Pick a piece the demo may play in public. Convert it
+   to a 16-bit WAV file at 48000 Hz in the clone's folder, for example
+   with FFmpeg:
+   ```sh
+   ffmpeg -i track.flac -ac 2 -ar 48000 -sample_fmt s16 track.wav
+   ```
+   Without a track, `py -3 tools/music-wav.py chords.wav` writes a test
+   file of chords.
+3. Play the track once and set the volume by ear
+   ([usage.md](usage.md#the-sound-card)). Put the level into
+   `MUSIC_VOLUME` of `start-demo.sh`, so that it stays.
+
+## Before each take
+
+Do these before each take, the rehearsals too.
+
+1. On the Pi, as root:
+   ```sh
+   sudo sh /data/demo/start-demo.sh
+   ```
+   It starts everything afresh ([usage.md](usage.md#what-the-pi-runs-first)).
+   The app shows "CAN light", and the lanes stand still. `plms` starts a
+   crashed component again at most five times in one run, so a new run
+   gives the crash scene all its tries back.
+2. If the CAN node's ring is lit, tap the screen's button once. The ring
+   turns off, so that the first tap of the demo turns it on.
+3. In the administrator PowerShell, check that PLCA is on in every node:
+   ```powershell
+   .\tools\plca-bus.ps1
+   ```
+   The EVB shows Mode PLCA, the Pi `PLCA on, node ID 1`, and the node
+   `plca: on`. If take 1 of the PLCA scene left it off, run
+   `.\tools\plca-bus.ps1 on`. If the 10BASE-T1S node does not answer,
+   press the reset button of its XIAO ESP32S3 first.
+
+## The CAN light
+
+Only the Pi, its touch screen and the CAN node are in view. The CAN
+board on the Pi runs QNX's own driver, `can-mcp25xxfd`.
+
+1. Tap the round button on the screen. The CAN node's ring turns on,
+   then the button lights up in the ring's colour.
+2. Press the button on the CAN node. The ring turns off, then the
+   screen's button turns grey and says "Set by the node's button".
+
+Say that the screen changes only when the node reports its light over
+CAN. A tap sends a command, and the node's report comes back. So the
+screen shows the node's real state.
 
 ## 10BASE-T1S next to CAN
 
 The Pi and the EVB sit at the two ends of the bus, each with its
 terminator. The 10BASE-T1S node sits in between.
+
+Say that 10BASE-T1S is Ethernet on one pair of wires that several nodes
+share, as on CAN. It joins CAN at the edge of the network and does not
+replace it. The driver of the Pi's 10BASE-T1S board is ours,
+`devs-lan865x.so` of [qnx-t1s](https://github.com/rahuljeyaraj/qnx-t1s),
+which io-sock loads.
+
+While writing it, we found that QNX's SPI driver for the Pi gives a chip
+no set-up time after chip select. We sent QNX a pull request with a fix,
+[qnx/bsp_raspberrypi-bcm2711-rpi4#1](https://github.com/qnx/bsp_raspberrypi-bcm2711-rpi4/pull/1).
+It is open and not merged. So the demo runs QNX's own SPI driver, and
+our driver sends a transfer again when the chip reports it damaged.
 
 ### The Pi's interface
 
@@ -65,8 +157,8 @@ SOCK=/alt ping 192.0.2.10
 
 ping sends a request each second and prints a line for each reply, as
 `64 bytes from 192.0.2.10: icmp_seq=0 ttl=64`, followed by the time.
-Ctrl+C stops it and prints how many replies came. `SOCK=/alt ping 192.0.2.2` pings the laptop's EVB the same
-way.
+Ctrl+C stops it and prints how many replies came.
+`SOCK=/alt ping 192.0.2.2` pings the laptop's EVB the same way.
 
 ### Wireshark through the EVB
 
@@ -135,8 +227,6 @@ while the finger drags. Each colour is a UDP message from 192.0.2.1 to
 192.0.2.10, a RING_SET, and the node answers each with a RING_STATE.
 `docs/frames.md` of t1s-node-esp32s3 describes them.
 
-Tap "CAN light" to go back to the light on the CAN node.
-
 ## The gateway
 
 The two grids of pixels stand side by side and make one picture, 16
@@ -150,10 +240,13 @@ CAN node's grid on the right. The gateway on the Pi joins the two buses.
    from right to left, from the CAN node to the 10BASE-T1S node. Each
    column that crosses the middle is one CAN frame, which the gateway
    passed from one bus to the other.
-3. The table on the page is all the gateway does. It forwards each frame
-   by a fixed route and decides nothing. The counts go up as the frames
-   pass. `lane_cmd` is the command that runs the lanes, which the app
-   sends every second while the page is shown.
+3. The counts on the page go up as the frames pass. `lane_cmd` is the
+   command that runs the lanes, which the app sends every second while
+   the page is shown.
+
+Say that the table on the page is all the gateway does. It forwards each
+frame by a fixed route and decides nothing. The nodes talk to each
+other.
 
 ### Pull the 10BASE-T1S node
 
@@ -173,137 +266,15 @@ second, starts its lanes.
 To rehearse without touching the bus, use the node's console commands
 `stop` and `start`, as for "Pull the node" above.
 
-Tap "CAN light" to leave the page. Both grids go dark.
-
-### Before the demo, check the picture
-
-Each grid is a chain of 64 pixels, and the way the chain runs depends on
-how the grid is mounted. Each node keeps the layout of its grid in
-flash. To check or set it, open the node's serial console and type
-`grid`. The grid shows its chain pattern, and the node says how to read
-it and set the layout with `grid <corner> <way> [serp]`. `grid check`
-then shows white at the top left, red along the top and blue down the
-left side. `grid off` goes back to the lanes. The READMEs of
-t1s-node-esp32s3 and can-node-rp2350 describe the command.
-
-## Music over the 10BASE-T1S bus
-
-The same two wires that carry the lights and the gateway's frames also
-carry a stream of music. The Pi plays it through io-snd and our
-TLV320AIC3104 codec driver, on the ReSpeaker HAT's speaker.
-
-1. Tap "Music" at the top right of the touch screen. The page says
-   "Waiting for a stream".
-2. In a terminal on the laptop, in the qnx-demo-app folder:
-   ```sh
-   py -3 tools/music-send.py --loop track.wav
-   ```
-   The speaker plays the track. The page says "Playing", from
-   192.0.2.2, the laptop's EVB. The load on the bus is about a sixth of
-   its 10 Mbit/s. "Lost" and "Underruns" stay at 0.
-3. Tap "Gateway". The lanes flow while the music plays on. Both share
-   the bus.
-4. Ctrl+C in the laptop's terminal stops the music at once.
-
-Say that one 10BASE-T1S bus carries the control frames and a real-time
-media stream at the same time, and that the sound comes out through our
-codec driver.
-
-If there is time, tell the DMA story. QNX's I2S driver moves the
-samples with one of the Pi's DMA channels. On its default channel the
-sound did not play, because the SPI driver uses that channel. On
-channel 4 it clicked, because the graphics driver uses that one and
-clears its interrupt flag. The demo gives the I2S driver channels
-nobody else uses, 9 and 6, in its io-snd configuration.
-
-In Wireshark, the display filter `udp.port == 50020` shows the stream:
-200 packets a second from 192.0.2.2 to 192.0.2.1, between the other
-frames on the bus.
-
-### Before the demo, pick the track
-
-Pick a piece the demo may play in public. Convert it to a 16-bit WAV
-file at 48000 Hz, for example with FFmpeg:
-
-```sh
-ffmpeg -i track.flac -ac 2 -ar 48000 -sample_fmt s16 track.wav
-```
-
-Play it once from the laptop and set the volume by ear on the Pi
-([usage.md](usage.md#the-sound-card)). Without a track,
-`py -3 tools/music-wav.py chords.wav` writes a test file of chords.
-
-## PLCA, two takes
-
-All three nodes share the same two wires. With PLCA, the nodes take
-turns in a fixed round, so each node waits at most one round, however
-full the bus is. The scene runs the same load twice, first without PLCA
-and then with it.
-
-### Take 1, without PLCA
-
-1. In the administrator PowerShell, turn PLCA off in every node:
-   ```powershell
-   .\tools\plca-bus.ps1 off
-   ```
-   It asks for the Pi's password. It switches the Pi, the 10BASE-T1S
-   node and then the EVB, and ends with `PLCA is off in every node`.
-2. In a terminal on the laptop, start the music:
-   ```sh
-   py -3 tools/music-send.py --loop track.wav
-   ```
-3. Tap "Gateway". The lanes flow.
-4. In the Pi's terminal, ping the node:
-   ```sh
-   SOCK=/alt ping 192.0.2.10
-   ```
-5. In a second terminal on the laptop, start the large download:
-   ```sh
-   py -3 tools/bus-fill.py
-   ```
-   It prints how much of the bus it fills. With the music, the bus is
-   close to full.
-6. Watch the lanes cross the middle, read the ping's times, and listen
-   to the music.
-7. Stop the download with Ctrl+C, then the music, then ping. ping's
-   last line gives the round-trip times as min/avg/max. The max is the
-   longest wait of the take.
-
-### Take 2, with PLCA
-
-1. Turn PLCA on in every node:
-   ```powershell
-   .\tools\plca-bus.ps1 on
-   ```
-   It switches the EVB first, then the Pi and the node, and ends with
-   `PLCA is on in every node`.
-2. Do steps 2 to 7 of take 1 again.
-
-With PLCA, the columns cross the middle in step, the ping's times stay
-low and even, and the music plays on. Compare the max of the two takes.
-
-Say that without PLCA a node sends when it finds the bus quiet. When two
-nodes send at once, both back off for a random time and try again, so
-nobody can say how long a node waits. With PLCA, every node gets its
-turn in each round. The download takes the turns of the laptop, and the
-lanes and the ping keep theirs.
-
-The download goes to an address that no node has. Every node's chip
-drops its frames, so it takes only the bus, not the nodes' processors.
-[usage.md](usage.md#filling-the-bus) says how.
-
-The bus stays as take 2 left it, with PLCA on. When the 10BASE-T1S node
-stops answering after take 1, the top rows of the CAN node's half stay
-red and ping gets no replies. Press the reset button of the node's XIAO
-ESP32S3. The node starts again with PLCA as it was last set.
+Stay on the page "Gateway" for the next two scenes.
 
 ## A hardware fault: the chip reset
 
 Our driver brings the 10BASE-T1S chip back by itself after a hardware
 fault, inside the running network stack.
 
-1. Stay on the page "Gateway", with the lanes flowing. In the Pi's
-   terminal, list the network stacks:
+1. On the page "Gateway", with the lanes flowing, list the network
+   stacks in the Pi's terminal:
    ```sh
    sudo pidin -P io-sock ar
    ```
@@ -339,7 +310,7 @@ On QNX a network stack is an ordinary process. When it dies, the rest
 of the system keeps running, and QNX's service manager, `plms`, starts
 it again.
 
-1. Stay on the page "Gateway". List the network stacks:
+1. On the page "Gateway", list the network stacks:
    ```sh
    sudo pidin -P io-sock ar
    ```
@@ -365,6 +336,122 @@ The service manager brought it back, and nothing else had to restart.
 stopped, stop reason = FAIL`, then `Starting component t1s_sock` and
 `Component t1s_sock started`.
 
-`plms` starts a component again at most five times in one run. Before a
-take, run `start-demo.sh` again ([usage.md](usage.md#what-the-pi-runs-first)),
-so rehearsals do not use them up.
+## Music over the 10BASE-T1S bus
+
+The same two wires that carry the lights and the gateway's frames also
+carry a stream of music. The Pi plays it through io-snd and our
+TLV320AIC3104 codec driver, on the ReSpeaker HAT's speaker.
+
+1. Tap "Music" at the top right of the touch screen. The page says
+   "Waiting for a stream".
+2. In a terminal on the laptop, in the clone's folder:
+   ```sh
+   py -3 tools/music-send.py --loop track.wav
+   ```
+   The speaker plays the track. The page says "Playing", from
+   192.0.2.2, the laptop's EVB. The load on the bus is about a sixth of
+   its 10 Mbit/s. "Underruns" stays at 0, and "Lost" at 0 or a few
+   packets, each played as a moment of silence.
+3. Tap "Gateway". The lanes flow while the music plays on. Both share
+   the bus.
+4. Ctrl+C in the laptop's terminal stops the music at once.
+
+Say that one 10BASE-T1S bus carries the control frames and a real-time
+media stream at the same time, and that the sound comes out through our
+codec driver. The I2S driver is QNX's.
+
+If there is time, tell the DMA story. QNX's I2S driver moves the
+samples with one of the Pi's DMA channels. On its default channel the
+sound did not play, because the SPI driver uses that channel. On
+channel 4 it clicked, because the graphics driver uses that one and
+clears its interrupt flag. The demo gives the I2S driver channels
+nobody else uses, 9 and 6, in its io-snd configuration. We reported it
+to QNX, with tested patches.
+
+In Wireshark, the display filter `udp.port == 50020` shows the stream:
+200 packets a second from 192.0.2.2 to 192.0.2.1, between the other
+frames on the bus.
+
+## PLCA, two takes
+
+All three nodes share the same two wires. With PLCA, the nodes take
+turns in a fixed round, so each node waits at most one round, however
+full the bus is. The scene runs the same load twice, first without PLCA
+and then with it.
+
+Say that PLCA is part of the 10BASE-T1S standard, IEEE 802.3cg, and
+that our driver sets it up when it loads.
+
+### Take 1, without PLCA
+
+1. In the administrator PowerShell, turn PLCA off in every node:
+   ```powershell
+   .\tools\plca-bus.ps1 off
+   ```
+   It asks for the Pi's password. It switches the Pi, the 10BASE-T1S
+   node and then the EVB, and ends with `PLCA is off in every node`.
+2. In a terminal on the laptop, start the music:
+   ```sh
+   py -3 tools/music-send.py --loop track.wav
+   ```
+3. Tap "Gateway" if it is not shown. The lanes flow.
+4. In the Pi's terminal, ping the node:
+   ```sh
+   SOCK=/alt ping 192.0.2.10
+   ```
+5. In a second terminal on the laptop, start the large download:
+   ```sh
+   py -3 tools/bus-fill.py
+   ```
+   It prints how much of the bus it fills. With the music, the bus is
+   close to full.
+6. Watch the lanes cross the middle, read the ping's times, and listen
+   to the music.
+7. Stop the download with Ctrl+C, then the music, then ping. ping's
+   last line gives the round-trip times as min/avg/max. The max is the
+   longest wait of the take.
+
+When the 10BASE-T1S node stops answering in take 1, the top rows of the
+CAN node's half stay red and ping gets no replies. Press the reset
+button of the node's XIAO ESP32S3. The node starts again with PLCA as it
+was last set.
+
+### Take 2, with PLCA
+
+1. Turn PLCA on in every node:
+   ```powershell
+   .\tools\plca-bus.ps1 on
+   ```
+   It switches the EVB first, then the Pi and the node, and ends with
+   `PLCA is on in every node`.
+2. Do steps 2 to 7 of take 1 again.
+
+With PLCA, the columns cross the middle in step, the ping's times stay
+low and even, and the music plays on. Compare the max of the two takes.
+
+Say that without PLCA a node sends when it finds the bus quiet. When two
+nodes send at once, both back off for a random time and try again, so
+nobody can say how long a node waits. With PLCA, every node gets its
+turn in each round. The download takes the turns of the laptop, and the
+lanes and the ping keep theirs.
+
+The download goes to an address that no node has. Every node's chip
+drops its frames, so it takes only the bus, not the nodes' processors.
+[usage.md](usage.md#filling-the-bus) says how.
+
+The bus stays as take 2 left it, with PLCA on.
+
+## The touch glass
+
+Lift the touch glass off the HDMI screen and hold it up.
+
+Say that the screen is an ordinary HDMI display. The touch is this
+glass, with a Goodix GT911 controller on I2C, and the touch driver is
+ours, an mtouch plug-in from
+[qnx-gt911](https://github.com/rahuljeyaraj/qnx-gt911). Goodix, the same
+maker, also makes touch controllers for car displays
+([GA687X](https://kyodonewsprwire.jp/release/202210248661)).
+
+Close with our drivers as plug-ins of QNX's own services. The
+10BASE-T1S driver plugs into io-sock, the codec driver into io-snd, and
+the touch driver into mtouch.
