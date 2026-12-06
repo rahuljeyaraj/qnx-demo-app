@@ -60,10 +60,22 @@ The first release.
   its local feed. While the page is shown, the app sends LANE_CMD run
   on CAN every second, and stop when the page goes, so the lanes of the
   two nodes run only on this page.
-- The gateway in the example start script. It starts t1s-gateway as an
-  ordinary user, after adding that user to the access list of the BPF
-  device of `/alt`. The example configuration of the gateway has the
-  routes of the lanes, with a red timeout frame on each lane.
+- The gateway in the example set-up. It runs t1s-gateway as an ordinary
+  user, after adding that user to the access list of the BPF device of
+  `/alt`. The example configuration of the gateway has the routes of
+  the lanes, with a red timeout frame on each lane.
+- The example start script runs the io-sock instances `/can` and `/alt`
+  and t1s-gateway under QNX's `plms`, with the example configuration
+  `config/plms.conf.example`. `plms` starts each of them again when it
+  ends, after a crash or a kill. After each start of `/alt`,
+  `config/t1s-setup.sh.example` gives `lan865x0` its address and sets
+  the access list of the BPF device again. The gateway stays running
+  and opens the bus again by itself.
+- `tools/chip-reset.sh`, which holds the 10BASE-T1S MAC-PHY in reset
+  for some seconds through its RESET_N pin, then gives the pin back as
+  the driver set it up.
+- The presenter's guide for the chip reset and for a kill of the
+  10BASE-T1S io-sock instance.
 - Host tests of the light's frames and state, the ring's messages and
   state, the colour wheel, and the gateway page's table, counts and
   LANE_CMD.

@@ -86,8 +86,10 @@ gateway's configuration in `/data/demo/gateway.conf`, and the first
 display with a monitor attached. [docs/usage.md](docs/usage.md)
 describes the options, what the Pi must run first, the start script of
 the demo [config/start-demo.sh.example](config/start-demo.sh.example),
-the log and the checks on the Pi. [docs/demo.md](docs/demo.md) says
-what the presenter does on the laptop.
+which runs both buses and the gateway under QNX's `plms`, the script
+that holds the 10BASE-T1S chip in reset, the log and the checks on the
+Pi. [docs/demo.md](docs/demo.md) says what the presenter does on the
+laptop.
 
 ## Licence
 

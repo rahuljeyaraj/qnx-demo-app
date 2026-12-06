@@ -181,3 +181,75 @@ it and set the layout with `grid <corner> <way> [serp]`. `grid check`
 then shows white at the top left, red along the top and blue down the
 left side. `grid off` goes back to the lanes. The READMEs of
 t1s-node-esp32s3 and can-node-rp2350 describe the command.
+
+## A hardware fault: the chip reset
+
+Our driver brings the 10BASE-T1S chip back by itself after a hardware
+fault, inside the running network stack.
+
+1. Stay on the page "Gateway", with the lanes flowing. In the Pi's
+   terminal, list the network stacks:
+   ```sh
+   sudo pidin -P io-sock ar
+   ```
+   There are three io-sock processes: the Pi's own network, `/can` and
+   `/alt`. Point at the process ID of the one with `prefix=/alt`.
+2. Hold the chip in reset for three seconds:
+   ```sh
+   /data/demo/chip-reset.sh 3
+   ```
+   The script pulls the chip's reset line low, as a fault on the board
+   would. The 10BASE-T1S node's columns stop crossing, and the CAN
+   node's half fills with red.
+3. When the script lets go, the driver finds the chip again, sets it up
+   and brings the link back. The lanes flow again.
+4. List the network stacks again. `/alt` has the same process ID.
+   Nothing was restarted.
+
+Say that the driver noticed the fault, waited for the chip and set it
+up again, and that the network stack never stopped.
+
+To show the driver's own words:
+
+```sh
+sudo slog2info | grep -E "RECOVERY|REINIT" | tail -2
+```
+
+The two lines are `lan865x0: UP -> RECOVERY: transfers failed` and
+`lan865x0: REINIT -> UP: chip configured again`.
+
+## A crash: kill the 10BASE-T1S network stack
+
+On QNX a network stack is an ordinary process. When it dies, the rest
+of the system keeps running, and QNX's service manager, `plms`, starts
+it again.
+
+1. Stay on the page "Gateway". List the network stacks:
+   ```sh
+   sudo pidin -P io-sock ar
+   ```
+2. Kill the one with `prefix=/alt`, with its process ID from the list:
+   ```sh
+   sudo kill -9 <process ID>
+   ```
+   `kill -9` ends a process at once. It gets no chance to clean up, as
+   in a crash.
+3. The whole 10BASE-T1S stack is gone, with the driver in it. The CAN
+   node's half fills with red. The CAN bus, the touch screen and this
+   terminal keep working.
+4. After three seconds, `plms` starts the stack again. It gets its
+   address back, the gateway opens the 10BASE-T1S bus again by itself,
+   and the lanes flow again.
+5. List the network stacks again. `/alt` has a new process ID. `/can`
+   and the Pi's own network kept theirs.
+
+Say that one part of the system crashed, and only that part was gone.
+The service manager brought it back, and nothing else had to restart.
+
+`sudo slog2info -b plms` shows what `plms` did: `Component t1s_sock
+stopped, stop reason = FAIL`, then `Starting component t1s_sock` and
+`Component t1s_sock started`.
+
+`plms` starts a component again at most five times in one run. Before a
+take, run `start-demo.sh` again ([usage.md](usage.md#what-the-pi-runs-first)),
+so rehearsals do not use them up.

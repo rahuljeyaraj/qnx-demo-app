@@ -115,8 +115,8 @@ four times a second.
 
 The copies arrive in the io-sock instance the gateway started in. The
 app takes them in the instance it started in, which is the one `SOCK`
-names or the main one. So both must start the same way. The start
-script starts both without `SOCK`.
+names or the main one. So both must start the same way. `plms` and the
+start script start them without `SOCK`.
 
 When the file cannot be read, the page says why instead of showing the
 table.
@@ -146,45 +146,85 @@ names (`/data/demo` by default), and run it as root.
 | File | From |
 |---|---|
 | `spi.conf` | The image's `/system/etc/config/spi/spi.conf`, with bus 0 device `dev0` set to SPI mode 0 (`cpha=0`, `cpol=0`) and 8-bit words (`word_width=8`) for the CAN board. Device `dev1`, the 10BASE-T1S board, stays as the image has it. Its driver sets the SPI mode and clock itself |
+| `plms`, `plmsctrl`, `libplms.so.1` | The QNX SDP: `target/qnx/aarch64le/usr/sbin/plms` and `plmsctrl`, `target/qnx/aarch64le/usr/lib/libplms.so.1`. The image does not have them |
+| `plms.conf` | [config/plms.conf.example](../config/plms.conf.example) |
 | `can.conf` | `config/can.conf.example` of [qnx-t1s-can-gateway](https://github.com/rahuljeyaraj/qnx-t1s-can-gateway) |
 | `can-setup.sh` | `config/can-setup.sh.example` of qnx-t1s-can-gateway, with its `D` set to the same directory |
 | `mods-can.so`, `devs-can-mcp25xxfd.so`, `canctrl` | Built from [qnx/socketcan](https://github.com/qnx/socketcan) |
 | `lan865x.conf` | [config/lan865x.conf.example](../config/lan865x.conf.example) |
 | `devs-lan865x.so` | Built from [qnx-t1s](https://github.com/rahuljeyaraj/qnx-t1s) 0.1.0 |
+| `t1s-setup.sh` | [config/t1s-setup.sh.example](../config/t1s-setup.sh.example) |
+| `chip-reset.sh` | [tools/chip-reset.sh](../tools/chip-reset.sh), for the chip reset only |
 | `t1s-gateway` | Built from [qnx-t1s-can-gateway](https://github.com/rahuljeyaraj/qnx-t1s-can-gateway) 0.1.0 |
 | `gateway.conf` | [config/gateway.conf.example](../config/gateway.conf.example) |
 | `mtouch.conf` | `config/mtouch.conf.example` of [qnx-gt911](https://github.com/rahuljeyaraj/qnx-gt911), with `display` set to the display the app uses |
 | `libmtouch-gt911.so` | Built from qnx-gt911 |
 | `demo-app` | This repository |
 
-The script does seven things, in this order.
+The script does five things, in this order.
 
-1. It stops `demo-app`, `t1s-gateway`, every mtouch, the io-sock
+1. It stops `demo-app`, `plms`, `t1s-gateway`, every mtouch, the io-sock
    instances `/alt` and `/can`, and the SPI driver, so it can be run
    again on a running Pi. The users of a bus go first, then the bus.
+   `plms` goes before the processes it started, or it would start them
+   again.
 2. It starts the SPI driver again with `spi.conf`. The driver reads its
    configuration only at start-up.
-3. It starts the io-sock instance `/can` with QNX's SocketCAN module
-   and the MCP2518FD driver, and runs `can-setup.sh`. That script sets
-   the bit timing every node on the bus shares and brings `can0` up.
-4. It starts the io-sock instance `/alt` with the 10BASE-T1S driver and
-   `lan865x.conf`, waits for `lan865x0`, and gives it the address
-   192.0.2.1/24.
-5. It starts `t1s-gateway` with `gateway.conf` as the user `GW_USER`,
-   `qnxuser` by default. The gateway sends and takes raw Ethernet
-   frames through the BPF device of `/alt`, `/alt/dev/bpf`. io-sock
-   makes that device for root alone each time `/alt` starts, so the
-   script first adds `GW_USER` to its access list with `setfacl`. The
-   gateway needs no root for anything else. It opens a bus again by
-   itself when the bus comes back, but after a new start of `/alt` it
-   needs the access list set again.
-6. It starts mtouch with the GT911 driver, in place of the system's.
+3. It starts `plms` with `plms.conf`. `plms` starts both buses and the
+   gateway, and starts each of them again when it ends (below). The
+   script waits until the gateway runs, then logs whether each bus came
+   up and what `plms` runs.
+4. It starts mtouch with the GT911 driver, in place of the system's.
    Only one mtouch can serve Screen.
-7. It starts `demo-app` as an ordinary user.
+5. It starts `demo-app` as an ordinary user.
 
 It writes what it did to `start-demo.log` in the same directory. When a
 bus does not come up, the log says so and the script goes on. A reboot
 puts the image's own SPI driver set-up and mtouch back.
+
+### The buses and the gateway under plms
+
+QNX's Process Launch and Monitor Service (QPLMS), the program `plms`,
+starts the module `demo` of `plms.conf`. It has three components.
+
+| Component | Runs | After each start |
+|---|---|---|
+| `can_sock` | The io-sock instance `/can` with QNX's SocketCAN module and the MCP2518FD driver | `can-setup.sh` sets the bit timing every node on the bus shares and brings `can0` up |
+| `t1s_sock` | The io-sock instance `/alt` with the 10BASE-T1S driver and `lan865x.conf` | `t1s-setup.sh` waits for `lan865x0`, gives it the address 192.0.2.1/24, and adds `qnxuser` to the access list of the instance's BPF device, `/alt/dev/bpf` |
+| `t1s_gateway` | `t1s-gateway` with `gateway.conf`, as `qnxuser` (uid 1000) | |
+
+When a component's process ends without `plms` asking it to, after a
+crash or a kill from a shell, `plms` waits `wait_time`, 3000 ms, and
+starts the component again with its tasks. It does so at most
+`max_tries`, five times, in one run of `plms`. After that the component
+stays in the Fault state.
+
+The gateway sends and takes raw Ethernet frames through `/alt/dev/bpf`.
+io-sock makes that device for root alone each time `/alt` starts, which
+is why `t1s-setup.sh` sets the access list after each start. The gateway
+needs no root for anything else. It starts once both instances have
+started (`depend`, "stateless"). A new start of an instance does not
+restart the gateway. The gateway closes that bus and opens it again by
+itself once the instance is back. demo-app does the same with its sockets.
+
+To see what `plms` runs, as root:
+
+```sh
+LD_LIBRARY_PATH=/data/demo /data/demo/plmsctrl listall
+slog2info -b plms
+```
+
+`plmsctrl listall` shows each component, its state and its process ID,
+`-1` in the Fault state. QNX says `plmsctrl` is not meant for
+production use. The log of `plms` names each end and start, for example
+`Component t1s_sock stopped, stop reason = FAIL, current state =
+STARTING`, then `Starting component t1s_sock`, or `current state =
+FAULT` when `max_tries` has run out. `plmsctrl start t1s_sock` starts a
+component in the Fault state again. Running `start-demo.sh` again starts
+everything afresh, with a new `plms`.
+
+Killing `plms` leaves the processes it started running. The start
+script stops them by their process IDs after it.
 
 The routes in `gateway.conf` pass the lanes between the CAN node and
 the 10BASE-T1S node, and the gateway's `docs/usage.md` describes each
@@ -208,6 +248,48 @@ terminator. The node sits in between, without one. Tools on the Pi reach
 the bus through the `SOCK` environment variable, for example
 `SOCK=/alt ifconfig lan865x0`. [demo.md](demo.md) has what the
 presenter types.
+
+## Holding the MAC-PHY in reset
+
+[tools/chip-reset.sh](../tools/chip-reset.sh) holds the 10BASE-T1S
+board's MAC-PHY in reset for some seconds, as a hardware fault would,
+then lets it go. It runs as `qnxuser`, who is in the group `gpio`:
+
+```sh
+/data/demo/chip-reset.sh 3
+```
+
+The board's RESET_N is GPIO 5. The driver makes it an output, driven
+high, through QNX's `rpi_gpio` resource manager when it loads. The
+script drives it through `/dev/gpio/5`, low and then high again, so the
+pin ends as the driver set it up. It does nothing when the driver is not
+loaded in `/alt`. Do not tie RESET_N to ground with a wire instead. The
+pin is an output driven high, and the wire would short it.
+
+While the chip is held in reset, the driver's transfers fail. It takes
+the link down and logs `lan865x0: UP -> RECOVERY: transfers failed`.
+Every second it reads the chip's version register. Once the chip
+answers again, it resets and configures it as at load, and logs
+`lan865x0: REINIT -> UP: chip configured again`. The io-sock instance
+`/alt` keeps running as the same process, so `plms` does nothing.
+t1s-gateway closes the 10BASE-T1S bus when its link goes down and opens
+it again by itself. When the 10BASE-T1S node's frames stop coming, the
+route `lane_to_can` sends its red timeout frame.
+
+QNX's CAN board driver `can-mcp25xxfd` makes GPIO 5 an input each time
+it starts. Its Raspberry Pi 4 code clears the function of its own
+GPIO 25 in the register of GPIO 0 to 9 (`rpi4_setup_gpio()` in
+`boards/can-mcp25xxfd/platform_rpi4.c` of
+[qnx/socketcan](https://github.com/qnx/socketcan)). `plms` starts `/can`
+and `/alt` at the same time, so after the start script, or after a new
+start of `/can`, GPIO 5 can be an input. The pin's pull-up keeps RESET_N
+high, and 10BASE-T1S works on. `chip-reset.sh` makes the pin an output
+again before it drives it. The driver resets the chip through the same
+pin when the chip resets itself or stops answering. qnx-t1s 0.1.0 then
+fails while the pin is an input. A driver with qnx-t1s pull request
+[#6](https://github.com/rahuljeyaraj/qnx-t1s/pull/6) makes the pin an
+output again first. As root, `gpio-bcm2711 get 5` shows the pin's
+function.
 
 ## The log
 
@@ -321,6 +403,19 @@ select and the first clock edge (qnx-t1s's `docs/hardware-setup.md`,
 transfer as damaged. The driver sends the transfer again. A frame the
 MAC-PHY was receiving at that moment can be lost, and `rx_incomplete`
 counts it.
+
+The checks of a fault run with both nodes on their buses, the page
+"Gateway" shown, and `SOCK=/alt ping 192.0.2.10` running in a second
+terminal. `sudo pidin -P io-sock ar` lists the io-sock instances with
+their process IDs.
+
+| Check | Passes when |
+|---|---|
+| `/data/demo/chip-reset.sh 3` | The driver logs `UP -> RECOVERY: transfers failed`, and after the reset `REINIT -> UP: chip configured again`. `/alt` has the same process ID as before. The replies stop and come back. The CAN node's half fills with red, then the lanes flow again |
+| The same with 1 and 10 seconds, and after a new start of `/can` | The same |
+| As root, `kill -9` the process of `/alt` | `slog2info -b plms` has `Component t1s_sock stopped, stop reason = FAIL`, then `Starting component t1s_sock` and `Component t1s_sock started`. `/alt` has a new process ID, `/can` and t1s-gateway keep theirs. `getfacl /alt/dev/bpf` lists `qnxuser`. The gateway logs `t1s: down -> up`. The red fill, then the lanes, as above |
+| Six such kills in one run of `plms` | After the sixth, `current state = FAULT`, and `plmsctrl listall` shows `t1s_sock` in the Fault state. `plmsctrl start t1s_sock` brings it back |
+| As root, `kill -9` the process of `/can` | `plms` starts `/can` again and runs `can-setup.sh`. `SOCK=/can ifconfig can0` shows `UP,RUNNING`. The app and the gateway open `can0` again by themselves |
 
 ## Touches without a finger
 
