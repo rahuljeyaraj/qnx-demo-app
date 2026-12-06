@@ -6,11 +6,12 @@
 /*
  * The display. See display.h.
  *
- * LVGL draws whole frames (LV_DISPLAY_RENDER_MODE_FULL) straight into
- * the window's two buffers in turn, and each finished frame is posted to
- * Screen. The buffers are 32 bits a pixel with the byte order blue,
- * green, red, unused in memory, which is LVGL's XRGB8888 and Screen's
- * RGBX8888, so nothing is converted.
+ * LVGL draws straight into the window's two buffers in turn
+ * (LV_DISPLAY_RENDER_MODE_DIRECT), only the areas that changed, and
+ * copies those areas into the other buffer too, so both always hold the
+ * whole picture. Each finished frame is posted to Screen. The buffers are 32
+ * bits a pixel with the byte order blue, green, red, unused in memory, which is
+ * LVGL's XRGB8888 and Screen's RGBX8888, so nothing is converted.
  *
  * LVGL's own QNX driver (src/drivers/qnx) is not used: its event loop
  * waits in screen_get_event() alone, so it could not also wait for the
@@ -60,9 +61,9 @@ ticks(void)
 }
 
 /*
- * LVGL's flush callback: LVGL has drawn a whole frame into one of the
- * window's buffers. Posts that buffer, and waits until Screen shows it
- * and the other buffer is free to draw into.
+ * LVGL's flush callback: LVGL has drawn an area into one of the window's
+ * buffers. After the frame's last area, posts that buffer, and waits
+ * until Screen shows it and the other buffer is free to draw into.
  */
 static void
 flush(lv_display_t *d, const lv_area_t *area, uint8_t *px)
@@ -209,7 +210,7 @@ disp_open(int display_id, int coid, int pulse_code)
 	lv_display_set_flush_cb(disp, flush);
 	lv_display_set_buffers_with_stride(disp, bufp[0], bufp[1],
 	    (uint32_t)stride * (uint32_t)size[1], (uint32_t)stride,
-	    LV_DISPLAY_RENDER_MODE_FULL);
+	    LV_DISPLAY_RENDER_MODE_DIRECT);
 
 	pointer = lv_indev_create();
 	if (pointer == NULL)
