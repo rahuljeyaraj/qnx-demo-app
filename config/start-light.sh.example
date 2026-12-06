@@ -1,0 +1,55 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+# SPDX-License-Identifier: Apache-2.0
+#
+# Starts everything the light on the CAN node needs on the Raspberry Pi 4,
+# then the app. Run it as root. docs/usage.md describes each step and
+# where each file comes from.
+#
+#   1. The SPI driver, with bus 0 device 0 set for the CAN board.
+#   2. The CAN io-sock instance /can, and the bit timing of the bus.
+#   3. mtouch with the GT911 touch driver, in place of the system's.
+#   4. demo-app, as an ordinary user.
+
+# Directory with spi.conf, can.conf, can-setup.sh, mods-can.so,
+# devs-can-mcp25xxfd.so, canctrl, mtouch.conf, libmtouch-gt911.so and
+# demo-app.
+D=/data/demo
+# The user demo-app and mtouch run as. It must be allowed to use Screen.
+APP_USER=qnxuser
+
+exec >>$D/start-light.log 2>&1 </dev/null
+echo "$(date): start-light"
+
+# 1. The SPI driver reads its configuration only at start-up. Started as
+# the image starts it: as root in group spi (524), so the devices it makes
+# belong to that group.
+slay -f spi-bcm2711
+on -u 0:524 spi-bcm2711 -c $D/spi.conf &
+if ! waitfor /dev/io-spi/spi0/dev0 10; then
+	echo "spi-bcm2711 did not start"
+	exit 1
+fi
+
+# 2. can-setup.sh waits for the instance, then sets the bit timing that
+# every node on the bus shares and brings can0 up.
+io-sock -m $D/mods-can.so -d $D/devs-can-mcp25xxfd.so \
+    -o prefix=/can,config=$D/can.conf &
+if ! sh $D/can-setup.sh; then
+	echo "the CAN bus did not come up"
+	exit 1
+fi
+
+# 3. Only one mtouch can serve Screen. Stop the system's by its process
+# ID: "slay mtouch" would stop every mtouch.
+for p in $(pidin -F "%a %A" |
+    awk '$2 == "mtouch" && /system\/config\/mtouch.conf/ { print $1 }'); do
+	echo "stopping the system's mtouch, process $p"
+	kill $p
+done
+sleep 1
+LD_LIBRARY_PATH=$D:$LD_LIBRARY_PATH mtouch -c $D/mtouch.conf -U $APP_USER &
+
+# 4. The app needs no root.
+on -u $APP_USER $D/demo-app &
+echo "demo-app started, process $!"
