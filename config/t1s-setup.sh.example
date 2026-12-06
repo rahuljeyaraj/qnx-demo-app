@@ -1,0 +1,50 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sets up the 10BASE-T1S io-sock instance /alt after each start: the
+# Pi's address on lan865x0, and the access list of the instance's BPF
+# device for t1s-gateway's user. Run it as root. The task "setup" of the
+# plms component t1s_sock (config/plms.conf.example) runs it after every
+# start of the instance. docs/usage.md describes the set-up.
+
+# The 10BASE-T1S instance, its interface and the Pi's address.
+T1S_SOCK=/alt
+IF=lan865x0
+ADDR=192.0.2.1/24
+# The user t1s-gateway runs as, as in plms.conf.
+GW_USER=qnxuser
+
+export SOCK=$T1S_SOCK
+
+if ! waitfor $T1S_SOCK/dev/socket 30; then
+	echo "t1s-setup: $T1S_SOCK/dev/socket did not appear" >&2
+	exit 1
+fi
+
+# The driver makes the interface a moment after the instance's socket
+# appears, or not at all when the MAC-PHY does not answer. Wait for it,
+# up to 10 s.
+i=0
+while ! ifconfig $IF >/dev/null 2>&1; do
+	i=$((i + 1))
+	if [ $i -gt 100 ]; then
+		echo "t1s-setup: $IF did not appear in $T1S_SOCK" >&2
+		exit 1
+	fi
+	sleep 0.1
+done
+
+# A new instance has no address.
+if ! ifconfig $IF $ADDR up; then
+	echo "t1s-setup: $IF: ifconfig failed" >&2
+	exit 1
+fi
+
+# io-sock makes the BPF device for root alone each time the instance
+# starts. The gateway sends and takes its frames through it.
+if ! waitfor $T1S_SOCK/dev/bpf 10 ||
+    ! setfacl -m u:$GW_USER:rw $T1S_SOCK/dev/bpf; then
+	echo "t1s-setup: setfacl on $T1S_SOCK/dev/bpf failed" >&2
+	exit 1
+fi

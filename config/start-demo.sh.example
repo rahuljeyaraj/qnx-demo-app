@@ -7,34 +7,34 @@
 # an earlier run started. docs/usage.md describes each step and where
 # each file comes from.
 #
-#   1. Stops demo-app, t1s-gateway, mtouch, the io-sock instances /alt
-#      and /can, and the SPI driver.
+#   1. Stops demo-app, plms, t1s-gateway, mtouch, the io-sock instances
+#      /alt and /can, and the SPI driver.
 #   2. The SPI driver, with bus 0 device 0 set for the CAN board.
-#   3. The CAN io-sock instance /can, and the bit timing of the bus.
-#   4. The 10BASE-T1S io-sock instance /alt, and the Pi's address on it.
-#   5. t1s-gateway between the two buses, as an ordinary user.
-#   6. mtouch with the GT911 touch driver, in place of the system's.
-#   7. demo-app, as an ordinary user.
+#   3. plms with plms.conf. It starts the CAN io-sock instance /can, the
+#      10BASE-T1S io-sock instance /alt and t1s-gateway, and starts each
+#      of them again when it ends.
+#   4. mtouch with the GT911 touch driver, in place of the system's.
+#   5. demo-app, as an ordinary user.
 #
 # Only the SPI driver must start. When a bus does not come up, the script
 # says so in the log and goes on, so that the rest of the demo still runs.
 
-# Directory with spi.conf, can.conf, can-setup.sh, mods-can.so,
-# devs-can-mcp25xxfd.so, canctrl, lan865x.conf, devs-lan865x.so,
-# t1s-gateway, gateway.conf, mtouch.conf, libmtouch-gt911.so and
-# demo-app.
+# Directory with spi.conf, plms, plmsctrl, libplms.so.1, plms.conf,
+# can.conf, can-setup.sh, mods-can.so, devs-can-mcp25xxfd.so, canctrl,
+# lan865x.conf, devs-lan865x.so, t1s-setup.sh, t1s-gateway,
+# gateway.conf, mtouch.conf, libmtouch-gt911.so and demo-app.
 D=/data/demo
 # The user demo-app and mtouch run as. It must be allowed to use Screen.
 APP_USER=qnxuser
-# The user t1s-gateway runs as. It needs no root: only the access list
-# of the 10BASE-T1S instance's BPF device, set in step 5.
-GW_USER=qnxuser
-# The 10BASE-T1S io-sock instance, its interface and the Pi's address.
+# The io-sock instances and their interfaces, as plms.conf starts them.
+# t1s-setup.sh has the Pi's address, plms.conf the user t1s-gateway runs
+# as.
+CAN_SOCK=/can
+CAN_IF=can0
 T1S_SOCK=/alt
 T1S_IF=lan865x0
-T1S_ADDR=192.0.2.1/24
 # For the awk conditions below.
-export D T1S_SOCK
+export D CAN_SOCK T1S_SOCK
 
 exec >>$D/start-demo.log 2>&1 </dev/null
 echo "$(date): start-demo"
@@ -66,14 +66,17 @@ stop() {
 	done
 }
 
-# 1. The users of a bus first, then the bus. Only one mtouch can serve
-# Screen, so the system's goes too.
+# 1. The users of a bus first, then the bus. plms goes before the
+# processes it started, or it starts them again. Only one mtouch can
+# serve Screen, so the system's goes too.
 stop $(pids '$2 == (ENVIRON["D"] "/demo-app")')
-stop $(pids '$2 == (ENVIRON["D"] "/t1s-gateway")')
+stop $(pids '$2 ~ /(^|\/)plms$/ && index($0, ENVIRON["D"] "/plms.conf")')
+stop $(pids '$2 ~ /(^|\/)t1s-gateway$/')
 stop $(pids '$2 ~ /(^|\/)mtouch$/')
 stop $(pids '$2 ~ /(^|\/)io-sock$/ &&
     $0 ~ ("prefix=" ENVIRON["T1S_SOCK"] "(,| |$)")')
-stop $(pids '$2 ~ /(^|\/)io-sock$/ && $0 ~ /prefix=\/can(,| |$)/')
+stop $(pids '$2 ~ /(^|\/)io-sock$/ &&
+    $0 ~ ("prefix=" ENVIRON["CAN_SOCK"] "(,| |$)")')
 stop $(pids '$2 ~ /(^|\/)spi-bcm2711$/')
 
 # 2. The SPI driver reads its configuration only at start-up. Started as
@@ -85,49 +88,29 @@ if ! waitfor /dev/io-spi/spi0/dev0 10; then
 	exit 1
 fi
 
-# 3. can-setup.sh waits for the instance, then sets the bit timing that
-# every node on the bus shares and brings can0 up.
-io-sock -m $D/mods-can.so -d $D/devs-can-mcp25xxfd.so \
-    -o prefix=/can,config=$D/can.conf &
-if ! sh $D/can-setup.sh; then
+# 3. plms needs the full path of its file, and goes on in the background.
+# After each start of an instance, plms runs can-setup.sh or
+# t1s-setup.sh: the CAN bus's bit timing, the Pi's address on the
+# 10BASE-T1S bus and the access list of /alt's BPF device. It starts
+# t1s-gateway once both instances have started. The script waits for
+# that, up to 20 s, and logs what plms runs.
+$D/plms -v -s demo $D/plms.conf
+i=0
+while [ -z "$(pids '$2 ~ /(^|\/)t1s-gateway$/')" ] && [ $i -lt 40 ]; do
+	i=$((i + 1))
+	sleep 0.5
+done
+if ! SOCK=$CAN_SOCK ifconfig $CAN_IF 2>/dev/null | grep -q RUNNING; then
 	echo "the CAN bus did not come up"
 fi
-
-# 4. The driver makes the interface a moment after the instance's socket
-# appears, or not at all when the MAC-PHY does not answer. A new instance
-# has no address. The tasks "main" and "addr" of the plms component in
-# qnx-t1s's docs/usage.md do the same two steps.
-io-sock -o prefix=$T1S_SOCK,config=$D/lan865x.conf -d $D/devs-lan865x.so &
-i=0
-if waitfor $T1S_SOCK/dev/socket 10; then
-	while ! SOCK=$T1S_SOCK ifconfig $T1S_IF >/dev/null 2>&1 &&
-	    [ $i -lt 100 ]; do
-		i=$((i + 1))
-		sleep 0.1
-	done
-fi
-if ! SOCK=$T1S_SOCK ifconfig $T1S_IF $T1S_ADDR up; then
+if ! SOCK=$T1S_SOCK ifconfig $T1S_IF 2>/dev/null | grep -q "status: active"; then
 	echo "the 10BASE-T1S bus did not come up"
 fi
+LD_LIBRARY_PATH=$D $D/plmsctrl listall
 
-# 5. The gateway forwards frames between the two buses by the routes in
-# gateway.conf. It sends raw Ethernet frames through the BPF device of
-# /alt, which io-sock makes for root alone each time the instance
-# starts, so the device's access list lets GW_USER in. The gateway
-# opens a bus again by itself when the bus comes back. The start script
-# and the plms component in qnx-t1s-can-gateway's docs/usage.md do the
-# same.
-if waitfor $T1S_SOCK/dev/bpf 10 &&
-    setfacl -m u:$GW_USER:rw $T1S_SOCK/dev/bpf; then
-	on -u $GW_USER $D/t1s-gateway -c $D/gateway.conf &
-	echo "t1s-gateway started, process $!"
-else
-	echo "no access to $T1S_SOCK/dev/bpf; t1s-gateway not started"
-fi
-
-# 6. mtouch takes the GT911 driver from $D.
+# 4. mtouch takes the GT911 driver from $D.
 LD_LIBRARY_PATH=$D:$LD_LIBRARY_PATH mtouch -c $D/mtouch.conf -U $APP_USER &
 
-# 7. The app needs no root.
+# 5. The app needs no root.
 on -u $APP_USER $D/demo-app &
 echo "demo-app started, process $!"

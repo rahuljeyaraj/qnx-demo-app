@@ -1,0 +1,93 @@
+// SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+// SPDX-License-Identifier: Apache-2.0
+//
+// Configuration of QNX's Process Launch and Monitor Service (QPLMS,
+// plms) for the demo on the Raspberry Pi 4. The start script
+// config/start-demo.sh.example starts the module "demo" with it, from
+// /data/demo/plms.conf:
+//
+//   plms -v -s demo /data/demo/plms.conf
+//
+// plms starts the two io-sock instances and t1s-gateway, and starts each
+// again when it ends without plms asking it to: after a crash, or a
+// kill from a shell. It waits wait_time milliseconds first. After
+// max_tries restarts in one run of plms it gives up, and the component
+// stays in the Fault state until it is started again. docs/usage.md
+// describes the set-up.
+
+component "can_sock" {
+    task "main" {
+        // QNX's SocketCAN module and the CAN board's driver, from
+        // qnx/socketcan, with the board's configuration.
+        command = "/system/bin/io-sock"
+        args = "-m /data/demo/mods-can.so -d /data/demo/devs-can-mcp25xxfd.so -o prefix=/can,config=/data/demo/can.conf"
+        exec()
+    }
+    task "board" {
+        // A new instance starts with the driver's own bit timing. The
+        // script sets the timing every node on the bus shares, then
+        // brings can0 up.
+        command = "/proc/boot/sh"
+        args = "/data/demo/can-setup.sh"
+        waitfor_pathname("/can/dev/socket", 100, 10000)
+        exec_expect_exit(0, 15000)
+    }
+    task "recovery" {
+        repair = "RESTART"
+        max_tries = 5
+        wait_time = 3000
+    }
+    start_sequence = ["main", "board"]
+}
+
+component "t1s_sock" {
+    task "main" {
+        // Our 10BASE-T1S driver from qnx-t1s and its configuration.
+        command = "/system/bin/io-sock"
+        args = "-o prefix=/alt,config=/data/demo/lan865x.conf -d /data/demo/devs-lan865x.so"
+        exec()
+    }
+    task "setup" {
+        // A new instance has no address, and io-sock makes its BPF
+        // device for root alone. The script waits for lan865x0, gives
+        // it the Pi's address and opens the BPF device to t1s-gateway's
+        // user.
+        command = "/proc/boot/sh"
+        args = "/data/demo/t1s-setup.sh"
+        waitfor_pathname("/alt/dev/socket", 100, 10000)
+        exec_expect_exit(0, 15000)
+    }
+    task "recovery" {
+        repair = "RESTART"
+        max_tries = 5
+        wait_time = 3000
+    }
+    start_sequence = ["main", "setup"]
+}
+
+component "t1s_gateway" {
+    task "main" {
+        // The gateway needs no root, only the access list that
+        // t1s-setup.sh sets. uid 1000 is qnxuser.
+        command = "/data/demo/t1s-gateway"
+        args = "-c /data/demo/gateway.conf"
+        user = "1000:1000"
+        exec()
+    }
+    task "recovery" {
+        repair = "RESTART"
+        max_tries = 5
+        wait_time = 3000
+    }
+    // Starts once both buses have started. "stateless": a restart of a
+    // bus leaves the gateway running. It closes that bus and opens it
+    // again by itself when the bus is back.
+    depend = ["can_sock:stateless", "t1s_sock:stateless"]
+    start_sequence = ["main"]
+}
+
+module "demo" {
+    "can_sock"
+    "t1s_sock"
+    "t1s_gateway"
+}

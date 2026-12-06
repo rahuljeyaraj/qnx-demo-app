@@ -3,9 +3,9 @@
 #
 # t1s-gateway configuration of the demo: the routing table between the
 # CAN bus and the 10BASE-T1S bus. The gateway comes from
-# qnx-t1s-can-gateway, whose docs/usage.md describes every key. The start
-# script config/start-demo.sh.example runs it as qnxuser with this file,
-# from /data/demo/gateway.conf.
+# qnx-t1s-can-gateway, whose docs/usage.md describes every key. plms runs
+# it as qnxuser with this file, from /data/demo/gateway.conf, as the
+# component t1s_gateway of config/plms.conf.example.
 #
 # The routes pass the lanes of the gateway part between the CAN node
 # (can-node-rp2350) and the 10BASE-T1S node (t1s-node-esp32s3). Their
