@@ -48,4 +48,21 @@
 #define LANE_CMD_STOP 0
 #define LANE_CMD_RUN  1
 
+/*
+ * LANE_T1S and LANE_CAN: one column of a lane, from the 10BASE-T1S node
+ * to the CAN node and back, through the gateway. The gateway sends this
+ * app a copy of each, and the gateway page draws the lanes from them.
+ */
+#define FRAME_LANE_T1S 0x150
+#define FRAME_LANE_CAN 0x350
+#define LANE_LEN       5
+
+/* The bytes of LANE_T1S and LANE_CAN. */
+#define LANE_FLAGS 0 /* bit 0: the gateway's substitute, red */
+#define LANE_SEQ   1
+#define LANE_R	   2
+#define LANE_G	   3
+#define LANE_B	   4
+#define LANE_SUB   0x01
+
 #endif /* FRAMES_H */

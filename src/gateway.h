@@ -24,6 +24,14 @@
  * run while the page is shown, stop when it goes. gw_lanes_next() paces
  * them.
  *
+ * The page draws each lane as the nodes' grids do, from the copies of
+ * LANE_T1S and LANE_CAN: a row of GW_CELLS cells, each one column's
+ * colour. Each column pushes the cells one step on from the sending end.
+ * After the gateway's substitute, the receiving node fills its lane with
+ * the substitute's colour, one column every GW_LANE_STEP_MS, until the
+ * columns come again. struct gw_lane does the same from the middle of
+ * the lane, where the gateway sits, while the sender's half goes dark.
+ *
  * Portable C99: no QNX headers, so the host tests build it. Not thread
  * safe: one thread owns a struct gw_table and a struct gw_lanes.
  */
@@ -56,6 +64,10 @@
 #define GW_LANE_REPEAT_MS 1000
 #define GW_LANE_STOPS	  3
 
+/* The cells of a lane on the page, and the nodes' lane step. */
+#define GW_CELLS	16
+#define GW_LANE_STEP_MS 125
+
 struct gw_route {
 	char name[GW_NAME_MAX];
 	unsigned from; /* GW_BUS_CAN or GW_BUS_T1S */
@@ -73,6 +85,13 @@ struct gw_route {
 	uint32_t timeouts; /* timeout frames in the feed */
 };
 
+/*
+ * Called by gw_feed() for each frame of the feed, after it is counted:
+ * its identifier and data.
+ */
+typedef void gw_frame_fn(void *arg, uint32_t id, const uint8_t *data,
+    size_t len);
+
 struct gw_table {
 	uint16_t local_port; /* 0: the gateway sends no copies */
 	size_t n;
@@ -81,6 +100,20 @@ struct gw_table {
 
 	uint32_t unrouted; /* frames in the feed that no route explains */
 	uint32_t bad;	   /* datagrams that are not IEEE 1722 */
+
+	gw_frame_fn *on_frame; /* NULL, or called for each frame */
+	void *on_frame_arg;
+};
+
+struct gw_rgb {
+	uint8_t r, g, b;
+};
+
+struct gw_lane {
+	struct gw_rgb cell[GW_CELLS]; /* cell[0] is at the sending end */
+	bool sub;		      /* filling with sub_rgb */
+	struct gw_rgb sub_rgb;
+	uint64_t next_ms; /* when the next substitute column is due */
 };
 
 struct gw_lanes {
@@ -92,6 +125,11 @@ struct gw_lanes {
 bool gw_parse(struct gw_table *t, const char *text, size_t len);
 bool gw_feed(struct gw_table *t, const uint8_t *m, size_t len);
 void gw_clear_counts(struct gw_table *t);
+
+void gw_lane_init(struct gw_lane *l);
+bool gw_lane_column(struct gw_lane *l, const uint8_t *data, size_t len,
+    uint64_t now);
+bool gw_lane_tick(struct gw_lane *l, uint64_t now, uint32_t *wait);
 
 void gw_lanes_set(struct gw_lanes *l, bool run, uint64_t now);
 bool gw_lanes_next(struct gw_lanes *l, uint64_t now, uint8_t *cmd,

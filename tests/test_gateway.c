@@ -6,7 +6,8 @@
 /*
  * Host tests of the gateway page's model: reading the routing table from
  * the gateway's configuration file, counting the frames of the local
- * feed on their routes, and pacing LANE_CMD.
+ * feed on their routes and handing them on, moving a lane's cells, and
+ * pacing LANE_CMD.
  */
 
 #include <stdint.h>
@@ -407,6 +408,134 @@ test_feed_bad(void)
 	T_EQ_U32(t.r[0].frames, 1);
 }
 
+/* What on_frame was given last, and how often it was called. */
+struct seen {
+	unsigned calls;
+	uint32_t id;
+	uint8_t data[8];
+	size_t len;
+};
+
+static void
+seen_frame(void *arg, uint32_t id, const uint8_t *data, size_t len)
+{
+	struct seen *s = arg;
+
+	s->calls++;
+	s->id = id;
+	s->len = len;
+	memcpy(s->data, data, len < sizeof(s->data) ? len : sizeof(s->data));
+}
+
+static void
+test_on_frame(void)
+{
+	const uint8_t col[] = { 0, 5, 0x10, 0x20, 0x30 };
+	struct gw_table t;
+	struct seen s;
+	uint8_t m[128];
+	size_t len;
+
+	if (!T_ASSERT(parse(&t, demo)))
+		return;
+	memset(&s, 0, sizeof(s));
+	t.on_frame = seen_frame;
+	t.on_frame_arg = &s;
+
+	/* A frame on a route is handed on, with its data. */
+	len = datagram(m, MSG_CAN, 0x350, 0, col, sizeof(col));
+	T_ASSERT(gw_feed(&t, m, len));
+	T_EQ_U32(s.calls, 1);
+	T_EQ_U32(s.id, 0x350);
+	if (T_EQ_U32(s.len, sizeof(col)))
+		T_EQ_BYTES(s.data, col, sizeof(col));
+
+	/* A frame on no route is not. */
+	len = datagram(m, MSG_CAN_BRIEF, 0x123, 0, col, sizeof(col));
+	T_ASSERT(gw_feed(&t, m, len));
+	T_EQ_U32(s.calls, 1);
+	T_EQ_U32(t.unrouted, 1);
+}
+
+/* Checks that cell i of l is c. */
+static bool
+cell_is(const struct gw_lane *l, size_t i, uint8_t r, uint8_t g, uint8_t b)
+{
+	const uint8_t want[] = { r, g, b };
+	const uint8_t got[] = { l->cell[i].r, l->cell[i].g, l->cell[i].b };
+
+	if (T_EQ_BYTES(got, want, sizeof(want)))
+		return (true);
+	t_diag("cell %zu", i);
+	return (false);
+}
+
+static void
+test_lane(void)
+{
+	const uint8_t a[] = { 0, 1, 10, 20, 30 };
+	const uint8_t b[] = { 0, 2, 40, 50, 60 };
+	const uint8_t red[] = { LANE_SUB, 0, 0xff, 0, 0 };
+	struct gw_lane l;
+	uint32_t wait;
+
+	gw_lane_init(&l);
+	for (size_t i = 0; i < GW_CELLS; i++)
+		cell_is(&l, i, 0, 0, 0);
+	T_ASSERT(!gw_lane_tick(&l, 0, &wait));
+	T_EQ_U32(wait, UINT32_MAX);
+
+	/* Columns move in at the sending end and on by one each. */
+	T_ASSERT(gw_lane_column(&l, a, sizeof(a), 0));
+	cell_is(&l, 0, 10, 20, 30);
+	T_ASSERT(gw_lane_column(&l, b, sizeof(b), 125));
+	cell_is(&l, 0, 40, 50, 60);
+	cell_is(&l, 1, 10, 20, 30);
+	cell_is(&l, 2, 0, 0, 0);
+	/* Too short for a column: nothing moves. */
+	T_ASSERT(!gw_lane_column(&l, a, LANE_LEN - 1, 250));
+	cell_is(&l, 0, 40, 50, 60);
+	/* No fill runs between columns. */
+	T_ASSERT(!gw_lane_tick(&l, 300, &wait));
+	T_EQ_U32(wait, UINT32_MAX);
+
+	/*
+	 * A substitute: the sender's half goes dark from its end, and the
+	 * gateway's red goes on from the middle.
+	 */
+	T_ASSERT(gw_lane_column(&l, red, sizeof(red), 1000));
+	T_ASSERT(l.sub);
+	cell_is(&l, 0, 0, 0, 0);
+	cell_is(&l, 1, 40, 50, 60);
+	cell_is(&l, GW_CELLS / 2, 0xff, 0, 0);
+	T_ASSERT(!gw_lane_tick(&l, 1100, &wait));
+	T_EQ_U32(wait, 25);
+	T_ASSERT(gw_lane_tick(&l, 1125, &wait));
+	T_EQ_U32(wait, GW_LANE_STEP_MS);
+	cell_is(&l, 1, 0, 0, 0);
+	cell_is(&l, 2, 40, 50, 60);
+	cell_is(&l, GW_CELLS / 2, 0xff, 0, 0);
+	cell_is(&l, GW_CELLS / 2 + 1, 0xff, 0, 0);
+
+	/* Late ticks catch up, a lane's worth at most. */
+	T_ASSERT(gw_lane_tick(&l, 1250 + 10 * GW_LANE_STEP_MS, &wait));
+	T_EQ_U32(wait, GW_LANE_STEP_MS);
+	for (size_t i = 0; i < GW_CELLS / 2; i++)
+		cell_is(&l, i, 0, 0, 0);
+	for (size_t i = GW_CELLS / 2; i < GW_CELLS; i++)
+		cell_is(&l, i, 0xff, 0, 0);
+	T_ASSERT(gw_lane_tick(&l, 100000, &wait));
+	T_ASSERT(wait > 0 && wait <= GW_LANE_STEP_MS);
+
+	/* The sender's columns come again: the fill ends. */
+	T_ASSERT(gw_lane_column(&l, a, sizeof(a), 200000));
+	T_ASSERT(!l.sub);
+	cell_is(&l, 0, 10, 20, 30);
+	cell_is(&l, GW_CELLS - 1, 0xff, 0, 0);
+	T_ASSERT(!gw_lane_tick(&l, 300000, &wait));
+	T_EQ_U32(wait, UINT32_MAX);
+}
+
 static void
 test_lanes(void)
 {
@@ -458,6 +587,8 @@ static const struct t_case cases[] = {
 	T_CASE(test_feed),
 	T_CASE(test_feed_two),
 	T_CASE(test_feed_bad),
+	T_CASE(test_on_frame),
+	T_CASE(test_lane),
 	T_CASE(test_lanes),
 };
 

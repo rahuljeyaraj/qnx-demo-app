@@ -331,6 +331,8 @@ count(struct gw_table *t, uint32_t id, bool eff, const uint8_t *data,
 		if (r->timeout_ms != 0 && len == r->timeout_len &&
 		    memcmp(data, r->timeout_data, len) == 0)
 			r->timeouts++;
+		if (t->on_frame != NULL)
+			t->on_frame(t->on_frame_arg, id, data, len);
 		return;
 	}
 	t->unrouted++;
@@ -396,6 +398,88 @@ gw_clear_counts(struct gw_table *t)
 	}
 	t->unrouted = 0;
 	t->bad = 0;
+}
+
+/* Empties lane l: every cell dark, no substitute. */
+void
+gw_lane_init(struct gw_lane *l)
+{
+	memset(l, 0, sizeof(*l));
+}
+
+/* Moves every cell of l one step on, with c at the sending end. */
+static void
+lane_push(struct gw_lane *l, struct gw_rgb c)
+{
+	memmove(&l->cell[1], &l->cell[0], sizeof(l->cell[0]) * (GW_CELLS - 1));
+	l->cell[0] = c;
+}
+
+/*
+ * One step of the substitute fill. The sender is quiet, so its half goes
+ * dark from its end, and the gateway's colour goes on from the middle,
+ * where the gateway sits.
+ */
+static void
+sub_push(struct gw_lane *l)
+{
+	static const struct gw_rgb dark;
+
+	lane_push(l, dark);
+	l->cell[GW_CELLS / 2] = l->sub_rgb;
+}
+
+/*
+ * One column of lane l came, the data of a LANE_T1S or LANE_CAN, at time
+ * now in milliseconds. A substitute starts the fill with its colour; any
+ * other column ends it and moves in at the sending end. Returns true when
+ * the cells changed: false for a frame too short to be a column.
+ */
+bool
+gw_lane_column(struct gw_lane *l, const uint8_t *data, size_t len, uint64_t now)
+{
+	struct gw_rgb c;
+
+	if (len < LANE_LEN)
+		return (false);
+	c.r = data[LANE_R];
+	c.g = data[LANE_G];
+	c.b = data[LANE_B];
+	l->sub = (data[LANE_FLAGS] & LANE_SUB) != 0;
+	if (l->sub) {
+		l->sub_rgb = c;
+		l->next_ms = now + GW_LANE_STEP_MS;
+		sub_push(l);
+	} else
+		lane_push(l, c);
+	return (true);
+}
+
+/*
+ * Runs lane l's substitute fill at time now. Returns true when the cells
+ * changed. Sets *wait to the milliseconds until it is next due, or
+ * UINT32_MAX when no fill runs.
+ */
+bool
+gw_lane_tick(struct gw_lane *l, uint64_t now, uint32_t *wait)
+{
+	uint64_t steps;
+
+	if (!l->sub) {
+		*wait = UINT32_MAX;
+		return (false);
+	}
+	if (now < l->next_ms) {
+		*wait = (uint32_t)(l->next_ms - now);
+		return (false);
+	}
+	/* The columns due since; more than a lane's worth fill it. */
+	steps = (now - l->next_ms) / GW_LANE_STEP_MS + 1;
+	for (uint64_t i = 0; i < steps && i < GW_CELLS; i++)
+		sub_push(l);
+	l->next_ms += steps * GW_LANE_STEP_MS;
+	*wait = (uint32_t)(l->next_ms - now);
+	return (true);
 }
 
 /*
