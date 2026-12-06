@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+# SPDX-License-Identifier: Apache-2.0
+#
+# t1s-gateway configuration of the demo: the routing table between the
+# CAN bus and the 10BASE-T1S bus. The gateway comes from
+# qnx-t1s-can-gateway, whose docs/usage.md describes every key. The start
+# script config/start-demo.sh.example runs it as qnxuser with this file,
+# from /data/demo/gateway.conf.
+#
+# The routes pass the lanes of the gateway part between the CAN node
+# (can-node-rp2350) and the 10BASE-T1S node (t1s-node-esp32s3). Their
+# frames are the CAN node's catalogue, in its docs/frames.md. The gateway
+# changes nothing in them and chooses nothing: it forwards what a route
+# matches and sends a route's fixed timeout frame when its source goes
+# quiet.
+
+can             can0
+can_sock        /can
+t1s             lan865x0
+t1s_mode        l2
+t1s_bpf         /alt/dev/bpf
+t1s_dst         91:e0:f0:00:01:00
+bus_id          1
+stream_index    1
+# demo-app counts the frames of each route from a copy sent to it here,
+# on the loopback address of the io-sock instance both start in.
+local_port      17221
+status_interval 0
+reopen          1000
+log             info
+
+# The top lane. LANE_T1S (0x150) from the 10BASE-T1S node to the CAN
+# node. When the 10BASE-T1S node has been quiet for 500 ms, four lane
+# steps, the route sends one substitute: flag bit 0 set, colour red.
+route lane_to_can
+	from		t1s 0x150
+	to		can local
+	timeout		500 01 00 ff 00 00
+end
+
+# The bottom lane. LANE_CAN (0x350) from the CAN node to the 10BASE-T1S
+# node, with the same substitute when the CAN node goes quiet.
+route lane_to_t1s
+	from		can 0x350
+	to		t1s local
+	timeout		500 01 00 ff 00 00
+end
+
+# LANE_CMD (0x250) starts and stops the lanes. demo-app sends it on CAN,
+# where the CAN node takes it, and this route passes it to the
+# 10BASE-T1S node.
+route lane_cmd
+	from		can 0x250
+	to		t1s local
+end
