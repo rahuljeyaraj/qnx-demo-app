@@ -83,7 +83,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           # Areas and rules: CONTRIBUTING.md, section "Commits".
-          areas='app|ui|display|can|light|build|config|docs|ci|tests|tools|import'
+          areas='app|ui|display|can|light|udp|ambient|build|config|docs|ci|tests|tools|import'
           if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             commits=$(git rev-list --no-merges "$BASE..$HEAD_SHA")
           else

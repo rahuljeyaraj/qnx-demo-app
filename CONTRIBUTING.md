@@ -164,8 +164,8 @@ Assisted-by: Claude:claude-opus-5-5
 Signed-off-by: Your Name <you@example.com>
 ```
 
-- **Areas:** `app`, `ui`, `display`, `can`, `light`, `build`,
-  `config`, `docs`, `ci`, `tests`, `tools`, `import`.
+- **Areas:** `app`, `ui`, `display`, `can`, `light`, `udp`, `ambient`,
+  `build`, `config`, `docs`, `ci`, `tests`, `tools`, `import`.
 - **Subject:** imperative mood, 72 characters or fewer, no full stop.
 - **Body:** wrapped at 72 columns. It says what was wrong, why this is
   the fix, and how it was tested: on hardware (board, SDP version, BSP
