@@ -265,7 +265,9 @@ and then with it.
    close to full.
 6. Watch the lanes cross the middle, read the ping's times, and listen
    to the music.
-7. Stop the download with Ctrl+C, then the music, then ping.
+7. Stop the download with Ctrl+C, then the music, then ping. ping's
+   last line gives the round-trip times as min/avg/max. The max is the
+   longest wait of the take.
 
 ### Take 2, with PLCA
 
@@ -278,7 +280,7 @@ and then with it.
 2. Do steps 2 to 7 of take 1 again.
 
 With PLCA, the columns cross the middle in step, the ping's times stay
-low and even, and the music plays on.
+low and even, and the music plays on. Compare the max of the two takes.
 
 Say that without PLCA a node sends when it finds the bus quiet. When two
 nodes send at once, both back off for a random time and try again, so
