@@ -1,0 +1,79 @@
+<!--
+SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# Building
+
+`demo-app` is built with `qcc` from your own QNX Software Development
+Platform (SDP) 8.0 installation. This repository contains no SDP files.
+
+## What you need
+
+- QNX SDP 8.0 for aarch64le, with Screen.
+- LVGL 9.5.0, the git submodule `ext/lvgl`. Clone with
+  `--recurse-submodules`, or run `git submodule update --init` in a
+  clone.
+- A checkout of QNX's [socketcan](https://github.com/qnx/socketcan)
+  project, for its header `hw/socketcan.h`. It is not part of the SDP
+  and not included here. The app is built and tested with commit
+  `6e86ea4`.
+- A shell to run the SDP's environment script and `make`: Git Bash on
+  Windows, or a shell on Linux.
+- For the host tests only: gcc and GNU make on Linux, or in WSL on
+  Windows. The host tests need no SDP.
+
+Keep the SDP and the checkouts in paths without spaces.
+
+## Build the app
+
+```sh
+git clone https://github.com/qnx/socketcan.git <socketcan>
+git -C <socketcan> checkout 6e86ea4
+source <sdp>/qnxsdp-env.sh
+make -j8 SOCKETCAN_INC=<socketcan>/lib/can/public
+```
+
+`qnxsdp-env.sh` sets `QNX_HOST` and `QNX_TARGET` and puts `qcc` and the
+SDP's `make` on the `PATH`. `SOCKETCAN_INC` names the directory that
+holds `hw/socketcan.h`. Without either, or without the submodule, `make`
+stops and says what is missing.
+
+The first build compiles LVGL into `build/aarch64le/liblvgl.a`. The
+result is `build/aarch64le/demo-app`. It carries its use message and
+version, so on the target
+
+```sh
+use demo-app
+demo-app -V
+```
+
+print the options and the version. `make clean` removes `build/`.
+
+## LVGL
+
+The app uses LVGL's core, its software renderer, its widgets and the
+built-in Montserrat fonts. It does not use LVGL's drivers: its own
+Screen layer, `src/display.c`, takes their place. The Makefile leaves
+out LVGL's drivers and its GPU and vendor drawing back ends. The LVGL
+settings that differ from LVGL's defaults are in `src/lv_conf.h`.
+
+To move to another LVGL release, check out its tag in `ext/lvgl`, build,
+run the checks in [usage.md](usage.md#checks-on-the-pi), and commit the
+new submodule commit with the release named in the message.
+
+## Run the host tests
+
+The portable part of the app, the light's frames and state in
+`src/light.c`, is plain C99 and is tested on the build machine:
+
+```sh
+make check
+```
+
+CI runs them with the address and undefined-behaviour sanitizers:
+
+```sh
+make check CC=gcc CFLAGS="-Wall -Wextra -Werror -g \
+    -fsanitize=address,undefined -fno-sanitize-recover=all"
+```
