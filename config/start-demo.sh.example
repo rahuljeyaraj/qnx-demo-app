@@ -16,7 +16,9 @@
 #   4. io-snd with the ReSpeaker HAT's sound card, in place of the
 #      system's, and its volumes.
 #   5. mtouch with the GT911 touch driver, in place of the system's.
-#   6. demo-app, as an ordinary user.
+#   6. The IMU driver and the SHT4x driver, for the app's pages "IMU"
+#      and "Climate".
+#   7. demo-app, as an ordinary user.
 #
 # Only the SPI driver must start. When a bus or the sound card does not
 # come up, the script says so in the log and goes on, so that the rest
@@ -26,10 +28,25 @@
 # can.conf, can-setup.sh, mods-can.so, devs-can-mcp25xxfd.so, canctrl,
 # lan865x.conf, devs-lan865x.so, t1s-setup.sh, t1s-gateway,
 # gateway.conf, music-rx, io-snd.conf, sndrv-mixer-tlv320aic3104.so,
-# mtouch.conf, libmtouch-gt911.so and demo-app.
+# mtouch.conf, libmtouch-gt911.so, imu-asm330lhh, rht-sht4x and
+# demo-app.
 D=/data/demo
-# The user demo-app and mtouch run as. It must be allowed to use Screen.
+# The user demo-app, mtouch and the two sensor drivers run as. It must
+# be allowed to use Screen, and to reach I2C bus 1 and GPIO 22.
 APP_USER=qnxuser
+# The core the IMU driver runs on: the last, where the app's two IMU
+# readers run and a thread of its busy job spins on the page "IMU". QNX
+# takes one core or all of them.
+IMU_CPU=3
+# The IMU driver's priority, above the busy job's 15. The driver's thread
+# that reads the sensor takes the interrupt's pulses at the priority the
+# process started with, so the driver starts at this priority, not at
+# the shell's 10. Below 15 the busy job would starve the driver, and both
+# readers would stop.
+IMU_PRIO=21
+# The IMU's FIFO watermark: two time slots, about 50 interrupts a second
+# at 104 Hz, so the page's needles move smoothly.
+IMU_WATERMARK=6
 # The HAT's sound card, as aplay -l names it, and its Master Playback
 # Volume: 0 to 127, in 0.5 dB steps from -63.5 dB to 0 dB. 95 is -16 dB.
 SND_CARD="BCM2711 pcm"
@@ -83,6 +100,8 @@ stop $(pids '$2 ~ /(^|\/)plms$/ && index($0, ENVIRON["D"] "/plms.conf")')
 stop $(pids '$2 ~ /(^|\/)t1s-gateway$/')
 stop $(pids '$2 ~ /(^|\/)music-rx$/')
 stop $(pids '$2 ~ /(^|\/)mtouch$/')
+stop $(pids '$2 ~ /(^|\/)imu-asm330lhh$/')
+stop $(pids '$2 ~ /(^|\/)rht-sht4x$/')
 stop $(pids '$2 ~ /(^|\/)io-snd$/')
 stop $(pids '$2 ~ /(^|\/)io-sock$/ &&
     $0 ~ ("prefix=" ENVIRON["T1S_SOCK"] "(,| |$)")')
@@ -149,6 +168,18 @@ fi
 # 5. mtouch takes the GT911 driver from $D.
 LD_LIBRARY_PATH=$D:$LD_LIBRARY_PATH mtouch -c $D/mtouch.conf -U $APP_USER &
 
-# 6. The app needs no root.
+# 6. The sensor drivers start as root, to attach their paths, and go on
+# as $APP_USER.
+ids=$(id -u $APP_USER):$(id -g $APP_USER)
+on -C $IMU_CPU -p $IMU_PRIO $D/imu-asm330lhh -w $IMU_WATERMARK -U $ids &
+$D/rht-sht4x -U $ids &
+if ! waitfor /dev/imu0 5; then
+	echo "the IMU driver did not start"
+fi
+if ! waitfor /dev/rht0 5; then
+	echo "the SHT4x driver did not start"
+fi
+
+# 7. The app needs no root.
 on -u $APP_USER $D/demo-app &
 echo "demo-app started, process $!"
