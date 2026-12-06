@@ -50,6 +50,17 @@ demo-app -V
 
 print the options and the version. `make clean` removes `build/`.
 
+## Build the test tools
+
+```sh
+make tools
+```
+
+builds the test tools in `tools/` into `build/aarch64le/`. They are QNX
+programs, not part of the app, and need neither LVGL nor SocketCAN.
+`inject-touch` puts a finger on the display, so the app can be tried
+without touching it ([usage.md](usage.md#touches-without-a-finger)).
+
 ## LVGL
 
 The app uses LVGL's core, its software renderer, its widgets and the

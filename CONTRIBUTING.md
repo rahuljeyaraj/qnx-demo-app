@@ -77,8 +77,8 @@ The points that matter most:
 - The light's frames and state, the ring's messages and state, and the
   colour wheel are C99 and include no QNX headers, so they build and are
   tested on any host. The rest of the app is QNX code. Only `src/can.c`
-  includes `hw/socketcan.h`, and only `src/display.c` includes Screen's
-  headers.
+  includes `hw/socketcan.h`. Only `src/display.c` and the test tool
+  `tools/inject-touch.c` include Screen's headers.
 - Each page of the screen is a file `src/ui_<page>.c`. `pages()` in
   `src/main.c` adds it with `ui_page_add()`, which makes its tab and
   returns the object to build the page in. The tabs come in the order of

@@ -233,3 +233,25 @@ select and the first clock edge (qnx-t1s's `docs/hardware-setup.md`,
 transfer as damaged. The driver sends the transfer again. A frame the
 MAC-PHY was receiving at that moment can be lost, and `rx_incomplete`
 counts it.
+
+## Touches without a finger
+
+`make tools` builds `build/aarch64le/inject-touch`, a test tool that is
+not part of the app. It puts a finger on the display as a touch screen
+would, so the checks above can run without one. It runs as root, because
+it gives the touches to Screen from an input provider context.
+
+```
+inject-touch [-d display] [-i ms] x,y [x,y ...]
+```
+
+The finger goes down at the first point, moves through the others, one
+every `-i` milliseconds (default 20), and lifts at the last. One point
+is a tap. Points are in the display's pixels. For example, on a
+1920x1080 display, this taps the tab "Ambient light", then drags across
+the wheel from red to cyan:
+
+```sh
+inject-touch 1728,93
+inject-touch -i 10 633,300 633,400 633,500 633,600 633,700
+```

@@ -8,6 +8,8 @@
 #                 environment, source <sdp>/qnxsdp-env.sh, and
 #                 SOCKETCAN_INC)
 #   make check    build and run the host tests (gcc, no SDP needed)
+#   make tools    build the test tools in tools/ (needs the SDP
+#                 environment)
 #   make clean    remove build/
 #   make help     list the targets
 
@@ -79,17 +81,21 @@ LV_OBJS	= $(LV_SRCS:$(LVGL)/%.c=$(OUT)/lvgl/%.o)
 OBJS	= $(APP_OBJS) $(PORT_OBJS) $(LV_OBJS)
 
 .DEFAULT_GOAL = all
-.PHONY: all check clean help
+.PHONY: all check clean help tools
 # qcc can leave a partial object behind when the compiler fails.
 .DELETE_ON_ERROR:
 
-# Goals that run qcc. check, clean and help work without the SDP.
+# Goals that run qcc. check, clean and help work without the SDP. The
+# app's goals also need SocketCAN's header and LVGL; tools does not.
 QCC_GOALS = $(filter-out check clean help,$(or $(MAKECMDGOALS),all))
+APP_GOALS = $(filter-out tools,$(QCC_GOALS))
 
 ifneq ($(QCC_GOALS),)
 ifeq ($(QNX_TARGET),)
 $(error QNX_TARGET is not set. Run "source <sdp>/qnxsdp-env.sh" first; see docs/build.md)
 endif
+endif
+ifneq ($(APP_GOALS),)
 ifeq ($(SOCKETCAN_INC),)
 $(error SOCKETCAN_INC is not set. Clone $(SOCKETCAN_URL) (tested at commit $(SOCKETCAN_COMMIT)) and pass SOCKETCAN_INC=<checkout>/lib/can/public; see docs/build.md)
 endif
@@ -124,6 +130,14 @@ $(LV_OBJS): $(OUT)/lvgl/%.o: $(LVGL)/%.c
 	@mkdir -p $(@D)
 	$(QCC) $(COMMON_CFLAGS) $(LV_CFLAGS) -c -o $@ $<
 
+# The test tools: QNX programs of one file each, not part of the app.
+TOOLS	= $(OUT)/inject-touch
+
+tools: $(TOOLS)
+
+$(OUT)/inject-touch: tools/inject-touch.c | $(OUT)
+	$(QCC) -O2 -g -std=gnu11 -Wall -Wextra -Werror -o $@ $< -lscreen
+
 $(OUT):
 	mkdir -p $@
 
@@ -139,10 +153,11 @@ help:
 	@echo "         (default; needs the QNX SDP, SOCKETCAN_INC and the"
 	@echo "         LVGL submodule)"
 	@echo "  check  build and run the host tests (needs gcc)"
+	@echo "  tools  build the test tools in tools/ (needs the QNX SDP)"
 	@echo "  clean  remove build/"
 
 # Header dependencies from the last qcc build. Read only for qcc goals: on
 # Windows they hold drive-letter paths that other hosts' make rejects.
-ifneq ($(QCC_GOALS),)
+ifneq ($(APP_GOALS),)
 -include $(OBJS:.o=.d)
 endif

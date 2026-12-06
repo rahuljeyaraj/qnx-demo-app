@@ -52,5 +52,7 @@ The first release.
 - Options for the 10BASE-T1S io-sock instance, the node's address and
   its UDP port. Each socket is made in its own io-sock instance, so one
   process uses both buses.
+- `inject-touch`, a test tool built with `make tools`, which puts a
+  finger on the display so the app can be tried without one.
 - Host tests of the light's frames and state, the ring's messages and
   state, and the colour wheel.
