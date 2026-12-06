@@ -6,29 +6,37 @@ SPDX-License-Identifier: Apache-2.0
 # qnx-demo-app
 
 A touch screen app for QNX 8.0 on the Raspberry Pi 4. It turns the ring
-light on a CAN node on and off, and it shows the light as the node
-reports it.
+light on a CAN node on and off, and it sets the colour of the ring on a
+10BASE-T1S node. It shows each ring as its node reports it.
 
-The screen has one round button. A tap sends a command over CAN. The
-button changes only when the node's state report comes back: lit in the
-light's colour when the light is on, grey when it is off. So the screen
-also follows a press of the node's own button, and a tap that does not
-reach the node changes nothing. When the node stops reporting, the
-screen says so.
+The screen has two pages, with tabs at the top right. The first page
+has one round button. A tap sends a command over CAN. The button changes
+only when the node's state report comes back: lit in the light's colour
+when the light is on, grey when it is off. So the screen also follows a
+press of the node's own button, and a tap that does not reach the node
+changes nothing. When the node stops reporting, the screen says so.
+
+The second page has a colour wheel with a brightness slider. While a
+finger drags on it, the app sends the newest colour in a UDP message
+over the 10BASE-T1S bus, at a steady pace. A swatch shows the colour
+the node reports back.
 
 The app draws with [LVGL](https://github.com/lvgl/lvgl) (MIT) into a QNX
 Screen window. LVGL is a git submodule. Touches come from QNX's mtouch
 service, for example with the GT911 driver from
 [qnx-gt911](https://github.com/rahuljeyaraj/qnx-gt911). CAN goes through
 QNX's SocketCAN module and its MCP2518FD driver from
-[qnx/socketcan](https://github.com/qnx/socketcan). The node's firmware
-is [can-node-rp2350](https://github.com/rahuljeyaraj/can-node-rp2350),
-and its `docs/frames.md` describes the frames.
+[qnx/socketcan](https://github.com/qnx/socketcan). The CAN node's
+firmware is [can-node-rp2350](https://github.com/rahuljeyaraj/can-node-rp2350),
+and its `docs/frames.md` describes the frames. The 10BASE-T1S node's
+firmware is [t1s-node-esp32s3](https://github.com/rahuljeyaraj/t1s-node-esp32s3),
+and its `docs/frames.md` describes the UDP messages.
 
 ## Status
 
 Not released yet. The app has run on a Raspberry Pi 4 with QNX SDP 8.0,
-a GT911 touch glass under our touch driver and the CAN node:
+a GT911 touch glass under our touch driver, the CAN node and the
+10BASE-T1S node:
 [docs/usage.md](docs/usage.md#checks-on-the-pi) lists the checks.
 
 ## Supported hardware
@@ -41,7 +49,8 @@ a GT911 touch glass under our touch driver and the CAN node:
 | Touch | Any touch screen with an mtouch driver, such as a GT911 glass; or a USB mouse |
 | CAN | Microchip MCP2518FD board (Soldered 333020) on SPI0, with QNX's `can-mcp25xxfd` driver |
 | 10BASE-T1S | MikroElektronika Two-Wire ETH Click (LAN8651) on SPI0, with the driver of [qnx-t1s](https://github.com/rahuljeyaraj/qnx-t1s), which the demo's start script loads |
-| Node | XIAO RP2350 with the can-node-rp2350 firmware |
+| CAN node | XIAO RP2350 with the can-node-rp2350 firmware |
+| 10BASE-T1S node | XIAO ESP32S3 with the t1s-node-esp32s3 firmware |
 
 ## Building
 
@@ -58,10 +67,12 @@ says what you need. `make check` runs the host tests, which need no SDP.
 
 ```sh
 demo-app [-v] [-c rrggbb] [-d display] [-i interface] [-s prefix]
+         [-t prefix] [-n address] [-p port]
 ```
 
-By default the app uses `can0` in the io-sock instance `/can`, and the
-first display with a monitor attached. [docs/usage.md](docs/usage.md)
+By default the app uses `can0` in the io-sock instance `/can`, the
+10BASE-T1S node at 192.0.2.10 through the io-sock instance `/alt`, and
+the first display with a monitor attached. [docs/usage.md](docs/usage.md)
 describes the options, what the Pi must run first, the start script of
 the demo [config/start-demo.sh.example](config/start-demo.sh.example),
 the log and the checks on the Pi. [docs/demo.md](docs/demo.md) says

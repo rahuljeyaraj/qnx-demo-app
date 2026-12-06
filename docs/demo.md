@@ -5,8 +5,9 @@ SPDX-License-Identifier: Apache-2.0
 
 # Running the demo
 
-What the presenter does on the laptop, part by part. Before the demo,
-the Pi runs `start-demo.sh` ([usage.md](usage.md#what-the-pi-runs-first)).
+What the presenter does on the laptop and the touch screen, part by
+part. Before the demo, the Pi runs `start-demo.sh`
+([usage.md](usage.md#what-the-pi-runs-first)).
 
 ## The laptop
 
@@ -107,3 +108,27 @@ To rehearse without touching the bus, the node's console has the
 commands `stop` and `start`. They take the node off the bus and back
 while it stays powered (see "Console" in the README of
 t1s-node-esp32s3).
+
+## The ambient light
+
+The touch screen sets the colour of the ring on the 10BASE-T1S node. The
+app sends each colour in a UDP message over the 10BASE-T1S bus, through
+our driver in the io-sock instance `/alt`.
+
+1. Tap "Ambient light" at the top right of the touch screen.
+2. Drag a finger around the colour wheel. The node's ring follows the
+   finger.
+3. Slide the brightness under the wheel down and up again. The ring dims
+   and brightens.
+
+The round swatch on the right shows the colour the node reports back,
+not the one the finger picked. So it shows that each colour arrived.
+When the node is off the bus, the swatch turns dark and says "No answer
+from the T1S node".
+
+In Wireshark, the display filter `udp.port == 50010` shows the messages
+while the finger drags. Each colour is a UDP message from 192.0.2.1 to
+192.0.2.10, a RING_SET, and the node answers each with a RING_STATE.
+`docs/frames.md` of t1s-node-esp32s3 describes them.
+
+Tap "CAN light" to go back to the light on the CAN node.

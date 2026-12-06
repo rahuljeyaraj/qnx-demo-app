@@ -64,8 +64,10 @@ new submodule commit with the release named in the message.
 
 ## Run the host tests
 
-The portable part of the app, the light's frames and state in
-`src/light.c`, is plain C99 and is tested on the build machine:
+The portable part of the app is plain C99 and is tested on the build
+machine. It is the light's frames and state in `src/light.c`, the
+ring's messages and state in `src/ambient.c`, and the colour wheel in
+`src/wheel.c`.
 
 ```sh
 make check

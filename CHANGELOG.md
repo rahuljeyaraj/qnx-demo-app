@@ -25,8 +25,8 @@ The first release.
   Screen window, with the app's own Screen layer. Touches come from
   mtouch as multi-touch events, the first finger being the pointer; a
   USB mouse works too. The layout follows the display's size.
-- One UI thread that waits for Screen, its timer, the CAN reader and
-  signals in one `MsgReceivePulse()`. The CAN reader is a thread of its
+- One UI thread that waits for Screen, its timer, the CAN reader, the
+  UDP socket and signals in one `MsgReceivePulse()`. The CAN reader is a thread of its
   own with its own socket, and sending never blocks, so neither a quiet
   bus nor a lost interface stops the screen. Both sockets are opened
   again when the CAN interface comes back.
@@ -43,4 +43,14 @@ The first release.
 - A guide for the presenter's laptop: the SSH login, `ifconfig` and
   `ping` on the Pi's 10BASE-T1S interface, and a Wireshark capture
   through the EVB-LAN8670-USB, also while the node is pulled off the bus.
-- Host tests of the light's frames and state.
+- A second page, "Ambient light", with tabs to switch between the pages.
+  A colour wheel and a brightness slider set the colour of the ring on
+  the 10BASE-T1S node, with RING_SET over UDP. While a finger drags,
+  the newest colour goes out at a steady pace, so a drag cannot flood
+  the bus. A swatch shows the ring only as the node reports it in
+  RING_STATE, and a node with no report for 1.5 s is shown as silent.
+- Options for the 10BASE-T1S io-sock instance, the node's address and
+  its UDP port. Each socket is made in its own io-sock instance, so one
+  process uses both buses.
+- Host tests of the light's frames and state, the ring's messages and
+  state, and the colour wheel.

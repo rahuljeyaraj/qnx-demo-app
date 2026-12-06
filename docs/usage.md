@@ -9,6 +9,7 @@ SPDX-License-Identifier: Apache-2.0
 
 ```
 demo-app [-v] [-c rrggbb] [-d display] [-i interface] [-s prefix]
+         [-t prefix] [-n address] [-p port]
 demo-app -V
 ```
 
@@ -18,14 +19,27 @@ demo-app -V
 | `-d display` | the first display with a monitor attached | The Screen display ID of the display to use |
 | `-i interface` | `can0` | The CAN interface |
 | `-s prefix` | `/can` | The io-sock instance of the CAN interface. An empty prefix (`-s ""`) keeps the `SOCK` environment variable |
-| `-v` | | Verbose: log every touch too, and write every log message to stderr |
+| `-t prefix` | `/alt` | The io-sock instance of the 10BASE-T1S interface. An empty prefix keeps `SOCK`, as for `-s` |
+| `-n address` | `192.0.2.10` | The IPv4 address of the 10BASE-T1S node |
+| `-p port` | `50010` | The UDP port of the ring on that node |
+| `-v` | | Verbose: log every touch and every colour the ring reports too, and write every log message to stderr |
 | `-V` | | Print the version and exit |
 
 SIGTERM, SIGINT and SIGHUP close the window and stop the app. It needs
 no root: the user must be allowed to use Screen and to make sockets in
-the CAN io-sock instance.
+the CAN and 10BASE-T1S io-sock instances.
+
+The app makes each socket in the instance its option names. It sets
+`SOCK` for the `socket()` call only, so one process has sockets in both
+instances. A name of an instance that does not run gives an error. The
+app then tries again, as when the instance stops.
 
 ## What the screen shows
+
+The screen has two pages. The tabs at the top right, "CAN light" and
+"Ambient light", switch between them. The app starts on "CAN light".
+
+### CAN light
 
 | Button | Line under it | When |
 |---|---|---|
@@ -40,6 +54,34 @@ A tap on the button sends LIGHT_CMD. A light the node reports as on is
 turned off. Otherwise the light is turned on in the colour of `-c`, also
 when the node is silent. The button shrinks a little while a finger is
 on it, and changes colour only when the node's LIGHT_STATE comes.
+
+### Ambient light
+
+The page sets the colour of the ring on the 10BASE-T1S node. On the left
+is a colour wheel, with a brightness slider under it. On the right a
+round swatch shows the ring as the node reports it.
+
+| Swatch | Line under it | When |
+|---|---|---|
+| The ring's colour | Ring colour | The node reports a colour from the wheel |
+| The ring's link colour | Ring shows the link | The node reports its link colours: no colour came since it started or since its link last changed |
+| Dark with a dim edge | No answer from the T1S node | No RING_STATE for 1.5 s, or none yet |
+
+A finger on the wheel picks a hue by its direction from the centre and a
+saturation by its distance. A white knob marks the point. The slider
+sets the brightness. It sends nothing until a colour has been picked.
+
+While the finger moves, the app sends the newest colour in a RING_SET,
+at most one every 40 ms. A colour that comes sooner replaces the one
+waiting, so a drag never queues up messages on the bus. Between
+RING_SETs the app asks for the ring's state with a RING_GET twice a
+second. The node answers each message with a RING_STATE, and only that
+answer changes the swatch. The messages are described in `docs/frames.md`
+of [t1s-node-esp32s3](https://github.com/rahuljeyaraj/t1s-node-esp32s3).
+
+The app sends from a socket in the instance of `-t`, bound to a port the
+stack picks. It takes answers only from the address of `-n` and the port
+of `-p`.
 
 ## What the Pi runs first
 
@@ -112,12 +154,16 @@ slog2info -b demo_app
 ```
 
 ```
-demo-app 0.1.0: can0 in /can, colour ffb400
+demo-app 0.1.0: can0 in /can, colour ffb400; ring at 192.0.2.10:50010 in /alt
 display 1: 1024x600
 can: can0: listening
+ring: the link, ffb400
 light: on, ffb400, set by the node's button
 tap: LIGHT_CMD off sent
 light: off, ffb400, set by a LIGHT_CMD
+page: Ambient light
+ring: colour, ff5c5c
+wheel: drag of ...
 ```
 
 | Message | Meaning |
@@ -127,10 +173,18 @@ light: off, ffb400, set by a LIGHT_CMD
 | `tap: LIGHT_CMD not sent: ...` | The command did not go out, for example because `can0` is down or its transmit queue is full |
 | `can: can0: ...; trying again` | The CAN interface or its io-sock instance is not there. The app tries again every second and logs again only when the cause changes |
 | `light: bad LIGHT_STATE dropped` | A LIGHT_STATE frame was too short or had a value the frame does not allow |
-| `touch down: ...`, `touch up: ...` | With `-v`: each touch and where it was |
+| `page: ...` | A tab was tapped, and the page it names is shown |
+| `ring: colour, ...`, `ring: the link, ...` | The ring's view changed, as the node reports it. With `-v` also each new colour |
+| `ring: no RING_STATE for 1500 ms` | The 10BASE-T1S node went silent |
+| `ring: RING_SET not sent: ...`, `ring: RING_GET not sent: ...` | A message did not go out, for example because the instance of `-t` does not run. Logged again only when the cause changes |
+| `udp: /alt: ...; trying again`, `udp: /alt: open again` | The app could not make its socket in the 10BASE-T1S instance, then could again. It tries again with each message it sends |
+| `ring: bad RING_STATE dropped` | A RING_STATE was too short or had a value the message does not allow |
+| `wheel: drag of ...` | A finger lifted from the wheel or the slider. It says how long the drag took, how many colours the wheel gave, how many RING_SETs went out, how many of them the node answered, and the shortest and longest time to an answer |
+| `touch down: ...`, `touch move: ...`, `touch up: ...` | With `-v`: each touch and where it was |
 
 At exit, after a signal, it logs how many taps, reports and bad reports
-it saw.
+it saw, and how many RING_SETs, RING_GETs, RING_STATEs and bad
+RING_STATEs.
 
 ## Checks on the Pi
 
@@ -146,6 +200,20 @@ Each check says what passes.
 | Press the node's button | The ring turns over and the screen follows, with "Set by the node's button" |
 | Unplug the node from the bus | After 1.5 s the screen says "No answer from the CAN node"; a tap changes nothing on the screen |
 | Plug it back in | Within a second the button shows the light again |
+
+The checks of the ambient light need the 10BASE-T1S node on the bus.
+`tools/ring.py` of t1s-node-esp32s3 talks to the node from the laptop.
+
+| Check | Passes when |
+|---|---|
+| Tap the tab "Ambient light" | The page shows, and the log has `page: Ambient light`. Within a second the swatch shows the ring as the node reports it |
+| Drag a finger around the wheel | The ring follows the finger, and the swatch follows the ring. When the finger lifts, the log has a `wheel:` line with as many RING_SETs answered as sent |
+| Slide the brightness down | The ring dims, then the swatch does |
+| From the laptop, `python tools/ring.py set 00ff00` | The ring turns green, and within a second the swatch does too |
+| `python tools/ring.py link` | The ring shows its link colour, and the swatch says "Ring shows the link" |
+| On the node's console, `stop` | The ring turns red. After 1.5 s the screen says "No answer from the T1S node" |
+| Then `start` | Within a second of the link coming up, the swatch shows the link colour |
+| Tap the tab "CAN light" | The light's page shows as before, and a tap on its button still works |
 
 The checks of the 10BASE-T1S bus, with the three nodes on it, run as
 the ordinary user unless they say root.
