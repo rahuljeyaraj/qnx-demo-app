@@ -3,10 +3,11 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Sets up the 10BASE-T1S io-sock instance /alt after each start: the
-# Pi's address on lan865x0, and the access list of the instance's BPF
-# device for t1s-gateway's user. Run it as root. The task "setup" of the
-# plms component t1s_sock (config/plms.conf.example) runs it after every
-# start of the instance. docs/usage.md describes the set-up.
+# Pi's address on lan865x0, the access list of the instance's BPF
+# device for t1s-gateway's user, and the sink address of the bus filler.
+# Run it as root. The task "setup" of the plms component t1s_sock
+# (config/plms.conf.example) runs it after every start of the instance.
+# docs/usage.md describes the set-up.
 
 # The 10BASE-T1S instance, its interface and the Pi's address.
 T1S_SOCK=/alt
@@ -14,6 +15,11 @@ IF=lan865x0
 ADDR=192.0.2.1/24
 # The user t1s-gateway runs as, as in plms.conf.
 GW_USER=qnxuser
+# The sink of tools/bus-fill.py: the Pi answers ARP requests for this
+# address with a MAC address that no node has. The filler's frames then
+# fill the bus, and every MAC-PHY drops them, the Pi's too.
+SINK_ADDR=192.0.2.99
+SINK_MAC=02:00:00:00:00:99
 
 export SOCK=$T1S_SOCK
 
@@ -47,4 +53,9 @@ if ! waitfor $T1S_SOCK/dev/bpf 10 ||
     ! setfacl -m u:$GW_USER:rw $T1S_SOCK/dev/bpf; then
 	echo "t1s-setup: setfacl on $T1S_SOCK/dev/bpf failed" >&2
 	exit 1
+fi
+
+# Only the filler needs it, so a failure does not fail the set-up.
+if ! arp -s $SINK_ADDR $SINK_MAC pub only; then
+	echo "t1s-setup: publishing $SINK_ADDR failed" >&2
 fi
