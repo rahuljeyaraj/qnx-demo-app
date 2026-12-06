@@ -4,9 +4,11 @@
 # Builds demo-app for QNX SDP 8.0 (aarch64le) with qcc, with LVGL from the
 # submodule ext/lvgl, and runs the host unit tests. See docs/build.md.
 #
-#   make          build build/aarch64le/demo-app (needs the SDP
-#                 environment, source <sdp>/qnxsdp-env.sh, and
+#   make          build build/aarch64le/demo-app and music-rx (needs
+#                 the SDP environment, source <sdp>/qnxsdp-env.sh, and
 #                 SOCKETCAN_INC)
+#   make music-rx build build/aarch64le/music-rx only (needs the SDP
+#                 environment, not SOCKETCAN_INC or LVGL)
 #   make check    build and run the host tests (gcc, no SDP needed)
 #   make tools    build the test tools in tools/ (needs the SDP
 #                 environment)
@@ -15,6 +17,7 @@
 
 OUT	= build/aarch64le
 APP	= $(OUT)/demo-app
+RX	= $(OUT)/music-rx
 LIBLV	= $(OUT)/liblvgl.a
 
 # LVGL, as a git submodule at the release in docs/build.md.
@@ -37,23 +40,29 @@ USEMSG	= usemsg
 # The version, from the one place it is set.
 VERSION	:= $(shell sed -n 's/^.*APP_VERSION "\(.*\)".*$$/\1/p' src/version.h)
 
-# Each source file is built with one of three flag sets:
+# Each source file is built with one of four flag sets:
 #   APP   the app's QNX code: process, display, pages, CAN and UDP
-#         ports, the gateway's feed, sockets, log
+#         ports, the gateway's feed
+#   QNX   QNX code with neither LVGL nor SocketCAN: music-rx, and the
+#         sockets and the log that both programs use
 #   PORT  portable C99 (the light, the ambient light, the colour wheel,
-#         the gateway page's table and counts); only standard C
-#         headers, also built by the host tests
+#         the gateway page's table and counts, the music stream and
+#         its status); only standard C headers, also built by the host
+#         tests
 #   LV    LVGL itself, with its own warnings left to LVGL
 APP_SRCS = src/main.c src/display.c src/ui.c src/ui_light.c \
 	   src/ui_ambient.c src/ui_gateway.c src/can.c src/udp.c \
-	   src/feed.c src/sock.c src/log.c
-PORT_SRCS = src/light.c src/ambient.c src/wheel.c src/gateway.c
+	   src/feed.c
+QNX_SRCS = src/sock.c src/log.c src/music_rx.c
+PORT_SRCS = src/light.c src/ambient.c src/wheel.c src/gateway.c \
+	    src/stream.c src/music_status.c
 
 # LVGL's headers are system headers here, so that our warnings flags do
 # not apply to them. lv_conf.h is found in src/.
 LV_INC	= -DLV_CONF_INCLUDE_SIMPLE -Isrc -isystem $(LVGL)
 APP_CFLAGS = -std=gnu11 -Wall -Wextra -Werror $(LV_INC) \
 	     -isystem $(SOCKETCAN_INC)
+QNX_CFLAGS = -std=gnu11 -Wall -Wextra -Werror
 PORT_CFLAGS = -std=c99 -Wall -Wextra -Werror
 LV_CFLAGS = -std=gnu11 $(LV_INC)
 
@@ -64,6 +73,8 @@ DEPFLAGS = -Wp,-MMD,$(@:.o=.d),-MP,-MT,$@
 # Screen in libscreen, the BSD socket API in libsocket (not in libc), the
 # system log in libslog2.
 LDLIBS	= -lscreen -lsocket -lslog2 -lm
+# music-rx: the sound card through libasound, sockets, the system log.
+RX_LDLIBS = -lasound -lsocket -lslog2
 
 # Every LVGL source file except LVGL's drivers, which this app replaces
 # with its own (src/display.c), and the GPU and vendor drawing back ends,
@@ -78,23 +89,33 @@ LV_SRCS	:= $(sort $(filter-out $(foreach d,$(LV_SKIP),$(LVGL)/src/$(d)/%), \
 	   $(call rwildcard,$(LVGL)/src/,*.c)))
 
 APP_OBJS = $(APP_SRCS:src/%.c=$(OUT)/%.o)
+QNX_OBJS = $(QNX_SRCS:src/%.c=$(OUT)/%.o)
 PORT_OBJS = $(PORT_SRCS:src/%.c=$(OUT)/%.o)
 LV_OBJS	= $(LV_SRCS:$(LVGL)/%.c=$(OUT)/lvgl/%.o)
-OBJS	= $(APP_OBJS) $(PORT_OBJS) $(LV_OBJS)
+OBJS	= $(APP_OBJS) $(QNX_OBJS) $(PORT_OBJS) $(LV_OBJS)
+# What each program links, besides LVGL and the libraries.
+APP_LINK = $(APP_OBJS) $(OUT)/sock.o $(OUT)/log.o \
+	   $(filter-out $(OUT)/stream.o,$(PORT_OBJS))
+RX_LINK	= $(OUT)/music_rx.o $(OUT)/sock.o $(OUT)/log.o $(OUT)/stream.o \
+	  $(OUT)/music_status.o
 
 .DEFAULT_GOAL = all
-.PHONY: all check clean help tools
+.PHONY: all check clean help tools music-rx
 # qcc can leave a partial object behind when the compiler fails.
 .DELETE_ON_ERROR:
 
 # Goals that run qcc. check, clean and help work without the SDP. The
-# app's goals also need SocketCAN's header and LVGL; tools does not.
+# app's goals also need SocketCAN's header and LVGL; tools and music-rx
+# do not.
 QCC_GOALS = $(filter-out check clean help,$(or $(MAKECMDGOALS),all))
-APP_GOALS = $(filter-out tools,$(QCC_GOALS))
+APP_GOALS = $(filter-out tools music-rx,$(QCC_GOALS))
 
 ifneq ($(QCC_GOALS),)
 ifeq ($(QNX_TARGET),)
 $(error QNX_TARGET is not set. Run "source <sdp>/qnxsdp-env.sh" first; see docs/build.md)
+endif
+ifeq ($(VERSION),)
+$(error APP_VERSION not found in src/version.h)
 endif
 endif
 ifneq ($(APP_GOALS),)
@@ -107,16 +128,19 @@ endif
 ifeq ($(wildcard $(LVGL)/lvgl.h),)
 $(error $(LVGL)/lvgl.h not found. Run "git submodule update --init"; see docs/build.md)
 endif
-ifeq ($(VERSION),)
-$(error APP_VERSION not found in src/version.h)
-endif
 endif
 
-all: $(APP)
+all: $(APP) $(RX)
 
-$(APP): $(APP_OBJS) $(PORT_OBJS) $(LIBLV) src/version.h
-	$(QCC) -o $@ $(APP_OBJS) $(PORT_OBJS) $(LIBLV) $(LDLIBS)
+$(APP): $(APP_LINK) $(LIBLV) src/version.h
+	$(QCC) -o $@ $(APP_LINK) $(LIBLV) $(LDLIBS)
 	$(USEMSG) -i VERSION=$(VERSION) $@ src/main.c
+
+music-rx: $(RX)
+
+$(RX): $(RX_LINK) src/version.h
+	$(QCC) -o $@ $(RX_LINK) $(RX_LDLIBS)
+	$(USEMSG) -i VERSION=$(VERSION) $@ src/music_rx.c
 
 $(LIBLV): $(LV_OBJS)
 	rm -f $@
@@ -124,6 +148,9 @@ $(LIBLV): $(LV_OBJS)
 
 $(APP_OBJS): $(OUT)/%.o: src/%.c | $(OUT)
 	$(QCC) $(COMMON_CFLAGS) $(APP_CFLAGS) -c -o $@ $<
+
+$(QNX_OBJS): $(OUT)/%.o: src/%.c | $(OUT)
+	$(QCC) $(COMMON_CFLAGS) $(QNX_CFLAGS) -c -o $@ $<
 
 $(PORT_OBJS): $(OUT)/%.o: src/%.c | $(OUT)
 	$(QCC) $(COMMON_CFLAGS) $(PORT_CFLAGS) -c -o $@ $<
@@ -151,15 +178,16 @@ clean:
 
 help:
 	@echo "Targets:"
-	@echo "  all    build $(APP)"
+	@echo "  all    build $(APP) and $(RX)"
 	@echo "         (default; needs the QNX SDP, SOCKETCAN_INC and the"
 	@echo "         LVGL submodule)"
+	@echo "  music-rx  build $(RX) only (needs the QNX SDP)"
 	@echo "  check  build and run the host tests (needs gcc)"
 	@echo "  tools  build the test tools in tools/ (needs the QNX SDP)"
 	@echo "  clean  remove build/"
 
 # Header dependencies from the last qcc build. Read only for qcc goals: on
 # Windows they hold drive-letter paths that other hosts' make rejects.
-ifneq ($(APP_GOALS),)
+ifneq ($(QCC_GOALS),)
 -include $(OBJS:.o=.d)
 endif

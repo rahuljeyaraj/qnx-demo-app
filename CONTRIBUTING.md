@@ -73,15 +73,19 @@ The points that matter most:
   `wheel_` (the colour wheel), `gw_` (the gateway page's table, counts
   and LANE_CMD), `can_` (CAN port), `udp_` (UDP port), `feed_` (the
   gateway's local feed), `sock_` (sockets in an io-sock instance),
-  `disp_` (Screen layer), `ui_` (the screen and its pages), `log_` (log)
-  or `t_` (test harness); everything else is `static`. Macros and enum
-  values are `UPPER_CASE`.
+  `disp_` (Screen layer), `ui_` (the screen and its pages), `log_` (log),
+  `stream_` (the music stream's packets), `jb_` (the jitter buffer of
+  music-rx), `music_status_` (the status file of music-rx) or `t_` (test
+  harness); everything else is `static`. Macros and enum values are
+  `UPPER_CASE`.
 - The light's frames and state, the ring's messages and state, the
-  colour wheel, and the gateway page's table, counts and LANE_CMD are
-  C99 and include no QNX headers, so they build and are tested on any
-  host. The rest of the app is QNX code. Only `src/can.c`
-  includes `hw/socketcan.h`. Only `src/display.c` and the test tool
-  `tools/inject-touch.c` include Screen's headers.
+  colour wheel, the gateway page's table, counts and LANE_CMD, and the
+  music stream, its jitter buffer and its status are C99 and include no
+  QNX headers, so they build and are tested on any host. The rest of the
+  app and music-rx is QNX code. Only `src/can.c` includes
+  `hw/socketcan.h`. Only `src/display.c` and the test tool
+  `tools/inject-touch.c` include Screen's headers. Only `src/music_rx.c`
+  includes `alsa/asoundlib.h`.
 - Each page of the screen is a file `src/ui_<page>.c`. `pages()` in
   `src/main.c` adds it with `ui_page_add()`, which makes its tab and
   returns the object to build the page in. The tabs come in the order of
