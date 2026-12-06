@@ -42,26 +42,31 @@ VERSION	:= $(shell sed -n 's/^.*APP_VERSION "\(.*\)".*$$/\1/p' src/version.h)
 
 # Each source file is built with one of four flag sets:
 #   APP   the app's QNX code: process, display, pages, CAN and UDP
-#         ports, the gateway's feed
+#         ports, the gateway's feed, the IMU's readers, the busy job
+#         and the climate page's reader
 #   QNX   QNX code with neither LVGL nor SocketCAN: music-rx, and the
 #         sockets and the log that both programs use
 #   PORT  portable C99 (the light, the ambient light, the colour wheel,
-#         the gateway page's table and counts, the music stream and
-#         its status); only standard C headers, also built by the host
-#         tests
+#         the gateway page's table, counts and lanes, the music stream,
+#         its status and its levels, the IMU page's tilt); only
+#         standard C headers, also built by the host tests
 #   LV    LVGL itself, with its own warnings left to LVGL
+# The font of the screen's text is built in from src/font.S.
 APP_SRCS = src/main.c src/display.c src/ui.c src/ui_light.c \
-	   src/ui_ambient.c src/ui_gateway.c src/ui_music.c src/can.c \
-	   src/udp.c src/feed.c
+	   src/ui_ambient.c src/ui_gateway.c src/ui_music.c src/ui_imu.c \
+	   src/ui_climate.c src/can.c src/udp.c src/feed.c src/imu_rd.c \
+	   src/busy.c src/rht_rd.c
 QNX_SRCS = src/sock.c src/log.c src/music_rx.c
 PORT_SRCS = src/light.c src/ambient.c src/wheel.c src/gateway.c \
-	    src/stream.c src/music_status.c
+	    src/stream.c src/music_status.c src/levels.c src/tilt.c
+FONT	= $(LVGL)/scripts/built_in_font/Montserrat-Medium.ttf
 
 # LVGL's headers are system headers here, so that our warnings flags do
 # not apply to them. lv_conf.h is found in src/.
 LV_INC	= -DLV_CONF_INCLUDE_SIMPLE -Isrc -isystem $(LVGL)
+# include/ has the public headers of the IMU and SHT4x drivers.
 APP_CFLAGS = -std=gnu11 -Wall -Wextra -Werror $(LV_INC) \
-	     -isystem $(SOCKETCAN_INC)
+	     -isystem $(SOCKETCAN_INC) -Iinclude
 QNX_CFLAGS = -std=gnu11 -Wall -Wextra -Werror
 PORT_CFLAGS = -std=c99 -Wall -Wextra -Werror
 LV_CFLAGS = -std=gnu11 $(LV_INC)
@@ -73,8 +78,9 @@ DEPFLAGS = -Wp,-MMD,$(@:.o=.d),-MP,-MT,$@
 # Screen in libscreen, the BSD socket API in libsocket (not in libc), the
 # system log in libslog2.
 LDLIBS	= -lscreen -lsocket -lslog2 -lm
-# music-rx: the sound card through libasound, sockets, the system log.
-RX_LDLIBS = -lasound -lsocket -lslog2
+# music-rx: the sound card through libasound, sockets, the system log,
+# and the maths of its levels.
+RX_LDLIBS = -lasound -lsocket -lslog2 -lm
 
 # Every LVGL source file except LVGL's drivers, which this app replaces
 # with its own (src/display.c), and the GPU and vendor drawing back ends,
@@ -92,12 +98,13 @@ APP_OBJS = $(APP_SRCS:src/%.c=$(OUT)/%.o)
 QNX_OBJS = $(QNX_SRCS:src/%.c=$(OUT)/%.o)
 PORT_OBJS = $(PORT_SRCS:src/%.c=$(OUT)/%.o)
 LV_OBJS	= $(LV_SRCS:$(LVGL)/%.c=$(OUT)/lvgl/%.o)
-OBJS	= $(APP_OBJS) $(QNX_OBJS) $(PORT_OBJS) $(LV_OBJS)
+FONT_OBJ = $(OUT)/font.o
+OBJS	= $(APP_OBJS) $(QNX_OBJS) $(PORT_OBJS) $(LV_OBJS) $(FONT_OBJ)
 # What each program links, besides LVGL and the libraries.
-APP_LINK = $(APP_OBJS) $(OUT)/sock.o $(OUT)/log.o \
-	   $(filter-out $(OUT)/stream.o,$(PORT_OBJS))
+APP_LINK = $(APP_OBJS) $(FONT_OBJ) $(OUT)/sock.o $(OUT)/log.o \
+	   $(filter-out $(OUT)/stream.o $(OUT)/music_status.o,$(PORT_OBJS))
 RX_LINK	= $(OUT)/music_rx.o $(OUT)/sock.o $(OUT)/log.o $(OUT)/stream.o \
-	  $(OUT)/music_status.o
+	  $(OUT)/music_status.o $(OUT)/levels.o
 
 .DEFAULT_GOAL = all
 .PHONY: all check clean help tools music-rx
@@ -154,6 +161,11 @@ $(QNX_OBJS): $(OUT)/%.o: src/%.c | $(OUT)
 
 $(PORT_OBJS): $(OUT)/%.o: src/%.c | $(OUT)
 	$(QCC) $(COMMON_CFLAGS) $(PORT_CFLAGS) -c -o $@ $<
+
+# .incbin takes the font's path from the repository's top, where make
+# runs.
+$(FONT_OBJ): src/font.S $(FONT) | $(OUT)
+	$(QCC) -c -o $@ src/font.S
 
 $(LV_OBJS): $(OUT)/lvgl/%.o: $(LVGL)/%.c
 	@mkdir -p $(@D)
