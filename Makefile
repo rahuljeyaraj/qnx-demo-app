@@ -51,8 +51,8 @@ VERSION	:= $(shell sed -n 's/^.*APP_VERSION "\(.*\)".*$$/\1/p' src/version.h)
 #         tests
 #   LV    LVGL itself, with its own warnings left to LVGL
 APP_SRCS = src/main.c src/display.c src/ui.c src/ui_light.c \
-	   src/ui_ambient.c src/ui_gateway.c src/can.c src/udp.c \
-	   src/feed.c
+	   src/ui_ambient.c src/ui_gateway.c src/ui_music.c src/can.c \
+	   src/udp.c src/feed.c
 QNX_SRCS = src/sock.c src/log.c src/music_rx.c
 PORT_SRCS = src/light.c src/ambient.c src/wheel.c src/gateway.c \
 	    src/stream.c src/music_status.c

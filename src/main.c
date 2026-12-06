@@ -9,7 +9,8 @@
  * Another sets the colour of the ring on a 10BASE-T1S node from a colour
  * wheel, and shows that ring as the node reports it. The third shows the
  * routing table of the gateway between the two buses, and runs the lanes
- * of the two nodes while it is shown.
+ * of the two nodes while it is shown. The fourth shows the music stream
+ * that music-rx plays, from music-rx's status file.
  *
  * One UI thread owns LVGL, the Screen window and the UDP sockets. It
  * waits in one MsgReceivePulse() for six pulses: Screen has events, the
@@ -26,10 +27,11 @@
 /* clang-format off */
 #ifdef __USAGE
 %C - touch screen app of the demo: a light on a CAN node, the ring of a
-     10BASE-T1S node, and the routing table of the gateway between them
+     10BASE-T1S node, the routing table of the gateway between them, and
+     the music stream on the 10BASE-T1S bus
 
 %C [-v] [-c rrggbb] [-d display] [-i interface] [-s prefix] [-t prefix]
-   [-n address] [-p port] [-g file]
+   [-n address] [-p port] [-g file] [-m file]
 %C -V
 
 Options:
@@ -51,6 +53,8 @@ Options:
               routes, and counts the copies of frames the gateway sends
               to its local_port, in the io-sock instance the app started
               in.
+ -m file      The status file of music-rx, for the music page (default
+              /dev/shmem/music-rx).
  -v           Verbose: log every touch and every report of the ring too,
               and write every log message to stderr as well as to slog2
               (slog2info -b demo_app).
@@ -66,6 +70,7 @@ start-up.
 #include <sys/neutrino.h>
 
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <pthread.h>
 #include <signal.h>
@@ -86,12 +91,14 @@ start-up.
 #include "light.h"
 #include "log.h"
 #include "lvgl.h"
+#include "music_status.h"
 #include "ring_msgs.h"
 #include "udp.h"
 #include "ui.h"
 #include "ui_ambient.h"
 #include "ui_gateway.h"
 #include "ui_light.h"
+#include "ui_music.h"
 #include "version.h"
 
 #define PULSE_SCREEN (_PULSE_CODE_MINAVAIL + 0)
@@ -120,6 +127,13 @@ start-up.
 #define GW_CONF_MAX 65536
 /* A datagram of the gateway's feed: one Ethernet frame at most. */
 #define FEED_MAX 1500
+/*
+ * The music page reads music-rx's status file this often while it is
+ * shown. music-rx writes it twice a second, so a file older than
+ * MUSIC_STALE_MS means music-rx is not running.
+ */
+#define MUSIC_DRAW_MS  250
+#define MUSIC_STALE_MS 2000
 /* The loop wakes at least this often, to notice a silent node. */
 #define TICK_MS		 100
 
@@ -129,6 +143,7 @@ start-up.
 #define DEFAULT_T1S_SOCK "/alt"
 #define DEFAULT_NODE	 "192.0.2.10"
 #define DEFAULT_GW_CONF	 "/data/demo/gateway.conf"
+#define DEFAULT_MUSIC	 "/dev/shmem/music-rx"
 #define PORT_MAX	 65535
 
 	struct app {
@@ -148,6 +163,11 @@ start-up.
 	uint64_t gw_drawn_ms; /* when they were drawn */
 	uint32_t lane_cmds;   /* LANE_CMD frames sent */
 	int lane_error;	      /* the cause of the last that did not go */
+
+	/* The music page. */
+	const char *music_path; /* music-rx's status file */
+	bool music_shown;
+	uint64_t music_drawn_ms; /* when the page was drawn */
 };
 
 /* The settings from the command line. */
@@ -159,6 +179,7 @@ struct opts {
 	const char *node;
 	uint16_t port;
 	const char *gw_conf;
+	const char *music;
 };
 
 static uint64_t
@@ -176,7 +197,7 @@ usage(void)
 	fprintf(stderr,
 	    "usage: demo-app [-v] [-c rrggbb] [-d display] [-i interface] "
 	    "[-s prefix] [-t prefix]\n"
-	    "                [-n address] [-p port] [-g file]\n"
+	    "                [-n address] [-p port] [-g file] [-m file]\n"
 	    "       demo-app -V\n");
 	exit(1);
 }
@@ -433,6 +454,75 @@ gateway_draw(struct app *a)
 }
 
 /*
+ * Reads music-rx's status file into s. Returns 1; 0 when the file is
+ * empty, as it is for a moment while music-rx rewrites it; or -1 when
+ * there is no file, or music-rx last wrote it more than MUSIC_STALE_MS
+ * ago: music-rx is not running.
+ */
+static int
+music_read(const char *path, struct music_status *s)
+{
+	char text[MUSIC_STATUS_MAX];
+	ssize_t len;
+	int fd;
+
+	fd = open(path, O_RDONLY);
+	if (fd == -1)
+		return (-1);
+	len = read(fd, text, sizeof(text));
+	close(fd);
+	if (len == 0)
+		return (0);
+	if (len < 0)
+		return (-1);
+	music_status_parse(text, (size_t)len, s);
+	return (s->updated_ms + MUSIC_STALE_MS >= now_ms() ? 1 : -1);
+}
+
+/*
+ * Draws the music page from music-rx's status file when the page is
+ * shown, every MUSIC_DRAW_MS. Returns the milliseconds until it should
+ * be called again.
+ */
+static uint32_t
+music_draw(struct app *a)
+{
+	struct music_status s;
+	uint64_t now;
+
+	if (!a->music_shown)
+		return (UINT32_MAX);
+	now = now_ms();
+	if (now - a->music_drawn_ms < MUSIC_DRAW_MS)
+		return ((uint32_t)(a->music_drawn_ms + MUSIC_DRAW_MS - now));
+	/* An empty file leaves the page as it is, until the next read. */
+	switch (music_read(a->music_path, &s)) {
+	case 1:
+		ui_music_show(&s);
+		break;
+	case -1:
+		ui_music_show(NULL);
+		break;
+	default:
+		break;
+	}
+	a->music_drawn_ms = now;
+	return (MUSIC_DRAW_MS);
+}
+
+/* The music page was shown or left. It is drawn at once when shown. */
+static void
+music_page(void *arg, bool shown)
+{
+	struct app *a = arg;
+
+	a->music_shown = shown;
+	a->music_drawn_ms = 0;
+	if (shown)
+		music_draw(a);
+}
+
+/*
  * Reads the gateway's routing table from path into a->gw. Returns NULL,
  * or a sentence for the page that says why there is no table.
  */
@@ -540,7 +630,13 @@ pages(struct app *a, const char *gw_problem)
 	page = ui_page_add("Gateway", gateway_page, a);
 	if (page == NULL)
 		return (ENOMEM);
-	return (ui_gateway_create(page, &a->gw, gw_problem));
+	error = ui_gateway_create(page, &a->gw, gw_problem);
+	if (error != 0)
+		return (error);
+	page = ui_page_add("Music", music_page, a);
+	if (page == NULL)
+		return (ENOMEM);
+	return (ui_music_create(page));
 }
 
 /*
@@ -631,7 +727,7 @@ options(int argc, char *argv[], struct opts *o, unsigned long *rgb,
 	char *end;
 	int c;
 
-	while ((c = getopt(argc, argv, "c:d:g:i:n:p:s:t:vV")) != -1) {
+	while ((c = getopt(argc, argv, "c:d:g:i:m:n:p:s:t:vV")) != -1) {
 		switch (c) {
 		case 'c':
 			errno = 0;
@@ -651,6 +747,9 @@ options(int argc, char *argv[], struct opts *o, unsigned long *rgb,
 			break;
 		case 'i':
 			o->ifname = optarg;
+			break;
+		case 'm':
+			o->music = optarg;
 			break;
 		case 'n':
 			o->node = optarg;
@@ -688,7 +787,7 @@ main(int argc, char *argv[])
 {
 	static struct app app;
 	struct opts o = { -1, DEFAULT_IF, DEFAULT_SOCK, DEFAULT_T1S_SOCK,
-		DEFAULT_NODE, RING_PORT, DEFAULT_GW_CONF };
+		DEFAULT_NODE, RING_PORT, DEFAULT_GW_CONF, DEFAULT_MUSIC };
 	struct _pulse pulse;
 	struct light_rgb rgb;
 	enum ambient_view old;
@@ -708,6 +807,7 @@ main(int argc, char *argv[])
 	rgb.r = (uint8_t)(v >> 16);
 	rgb.g = (uint8_t)(v >> 8);
 	rgb.b = (uint8_t)v;
+	app.music_path = o.music;
 	light_init(&app.light, rgb, SILENT_MS);
 	ambient_init(&app.ambient, RING_GAP_MS, RING_POLL_MS, RING_SILENT_MS);
 	if (start(&app, &o) != 0)
@@ -715,6 +815,9 @@ main(int argc, char *argv[])
 
 	for (;;) {
 		ms = gateway_draw(&app);
+		wait = music_draw(&app);
+		if (wait < ms)
+			ms = wait;
 		wait = lv_timer_handler();
 		if (wait < ms)
 			ms = wait;
