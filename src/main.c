@@ -7,13 +7,16 @@
  * demo-app: the touch screen app of the demo. One page turns the ring
  * light on a CAN node on and off and shows it as the node reports it.
  * Another sets the colour of the ring on a 10BASE-T1S node from a colour
- * wheel, and shows that ring as the node reports it.
+ * wheel, and shows that ring as the node reports it. The third shows the
+ * routing table of the gateway between the two buses, and runs the lanes
+ * of the two nodes while it is shown.
  *
- * One UI thread owns LVGL, the Screen window and the UDP socket. It waits
- * in one MsgReceivePulse() for five pulses: Screen has events, the CAN
- * reader took a frame, a UDP message waits, the timer for the next job
- * ran out, and a signal came. The CAN reader and the signal catcher are
- * threads of their own, so a blocking call there never stops the screen.
+ * One UI thread owns LVGL, the Screen window and the UDP sockets. It
+ * waits in one MsgReceivePulse() for six pulses: Screen has events, the
+ * CAN reader took a frame, a UDP message waits, a copy from the gateway
+ * waits, the timer for the next job ran out, and a signal came. The CAN
+ * reader and the signal catcher are threads of their own, so a blocking
+ * call there never stops the screen.
  */
 
 /*
@@ -22,11 +25,11 @@
  */
 /* clang-format off */
 #ifdef __USAGE
-%C - touch screen app of the demo: a light on a CAN node, and the ring
-     of a 10BASE-T1S node
+%C - touch screen app of the demo: a light on a CAN node, the ring of a
+     10BASE-T1S node, and the routing table of the gateway between them
 
 %C [-v] [-c rrggbb] [-d display] [-i interface] [-s prefix] [-t prefix]
-   [-n address] [-p port]
+   [-n address] [-p port] [-g file]
 %C -V
 
 Options:
@@ -43,6 +46,11 @@ Options:
  -n address   The IPv4 address of the 10BASE-T1S node (default
               192.0.2.10).
  -p port      The UDP port of the ring on that node (default 50010).
+ -g file      The configuration file of t1s-gateway, for the gateway
+              page (default /data/demo/gateway.conf). The page shows its
+              routes, and counts the copies of frames the gateway sends
+              to its local_port, in the io-sock instance the app started
+              in.
  -v           Verbose: log every touch and every report of the ring too,
               and write every log message to stderr as well as to slog2
               (slog2info -b demo_app).
@@ -58,6 +66,7 @@ start-up.
 #include <sys/neutrino.h>
 
 #include <errno.h>
+#include <limits.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -71,7 +80,9 @@ start-up.
 #include "ambient.h"
 #include "can.h"
 #include "display.h"
+#include "feed.h"
 #include "frames.h"
+#include "gateway.h"
 #include "light.h"
 #include "log.h"
 #include "lvgl.h"
@@ -79,6 +90,7 @@ start-up.
 #include "udp.h"
 #include "ui.h"
 #include "ui_ambient.h"
+#include "ui_gateway.h"
 #include "ui_light.h"
 #include "version.h"
 
@@ -87,6 +99,7 @@ start-up.
 #define PULSE_TIMER  (_PULSE_CODE_MINAVAIL + 2)
 #define PULSE_QUIT   (_PULSE_CODE_MINAVAIL + 3)
 #define PULSE_UDP    (_PULSE_CODE_MINAVAIL + 4)
+#define PULSE_FEED   (_PULSE_CODE_MINAVAIL + 5)
 
 /*
  * The CAN node sends LIGHT_STATE every 500 ms, so three missed reports
@@ -101,6 +114,12 @@ start-up.
 #define RING_GAP_MS    40
 #define RING_POLL_MS   500
 #define RING_SILENT_MS 1500
+/* The gateway page's counts are drawn at most this often. */
+#define GW_DRAW_MS 250
+/* The gateway takes a file of at most 64 KiB. */
+#define GW_CONF_MAX 65536
+/* A datagram of the gateway's feed: one Ethernet frame at most. */
+#define FEED_MAX 1500
 /* The loop wakes at least this often, to notice a silent node. */
 #define TICK_MS		 100
 
@@ -109,6 +128,7 @@ start-up.
 #define DEFAULT_SOCK	 "/can"
 #define DEFAULT_T1S_SOCK "/alt"
 #define DEFAULT_NODE	 "192.0.2.10"
+#define DEFAULT_GW_CONF	 "/data/demo/gateway.conf"
 #define PORT_MAX	 65535
 
 	struct app {
@@ -119,6 +139,15 @@ start-up.
 	timer_t timer;
 	/* The cause of the last RING_SET or RING_GET that did not go. */
 	int send_error;
+
+	/* The gateway page. */
+	struct gw_table gw;
+	struct gw_lanes lanes;
+	bool gw_shown;
+	bool gw_changed;      /* counts changed since they were drawn */
+	uint64_t gw_drawn_ms; /* when they were drawn */
+	uint32_t lane_cmds;   /* LANE_CMD frames sent */
+	int lane_error;	      /* the cause of the last that did not go */
 };
 
 /* The settings from the command line. */
@@ -129,6 +158,7 @@ struct opts {
 	const char *t1s_sock;
 	const char *node;
 	uint16_t port;
+	const char *gw_conf;
 };
 
 static uint64_t
@@ -146,7 +176,7 @@ usage(void)
 	fprintf(stderr,
 	    "usage: demo-app [-v] [-c rrggbb] [-d display] [-i interface] "
 	    "[-s prefix] [-t prefix]\n"
-	    "                [-n address] [-p port]\n"
+	    "                [-n address] [-p port] [-g file]\n"
 	    "       demo-app -V\n");
 	exit(1);
 }
@@ -325,6 +355,129 @@ udp_pulse(struct app *a)
 }
 
 /*
+ * The gateway page was shown or left. It runs the lanes while it is
+ * shown, and counts the frames from when it opens.
+ */
+static void
+gateway_page(void *arg, bool shown)
+{
+	struct app *a = arg;
+
+	a->gw_shown = shown;
+	gw_lanes_set(&a->lanes, shown, now_ms());
+	log_msg(LOG_INFO, "lanes: LANE_CMD %s",
+	    shown ? "run, again every second while the page is shown" : "stop");
+	if (!shown)
+		return;
+	gw_clear_counts(&a->gw);
+	ui_gateway_show(&a->gw);
+	a->gw_changed = false;
+	a->gw_drawn_ms = now_ms();
+}
+
+/*
+ * Sends the LANE_CMD that is due. Returns the milliseconds until the
+ * next can be due.
+ */
+static uint32_t
+lanes_pump(struct app *a)
+{
+	uint8_t cmd[LANE_CMD_LEN];
+	uint32_t wait;
+	int error;
+
+	if (!gw_lanes_next(&a->lanes, now_ms(), cmd, &wait))
+		return (wait);
+	error = can_send(FRAME_LANE_CMD, cmd, sizeof(cmd));
+	/* Logged once per cause. */
+	if (error != 0 && error != a->lane_error)
+		log_msg(LOG_WARN, "lanes: LANE_CMD not sent: %s",
+		    strerror(error));
+	if (error == 0)
+		a->lane_cmds++;
+	a->lane_error = error;
+	return (wait);
+}
+
+/* Copies of frames from the gateway wait: take every one. */
+static void
+feed_pulse(struct app *a)
+{
+	static uint8_t m[FEED_MAX];
+	size_t len;
+
+	while (feed_take(m, sizeof(m), &len))
+		if (gw_feed(&a->gw, m, len))
+			a->gw_changed = true;
+}
+
+/*
+ * Draws the gateway page's counts when they changed and the page is
+ * shown, at most every GW_DRAW_MS. Returns the milliseconds until it
+ * should be called again.
+ */
+static uint32_t
+gateway_draw(struct app *a)
+{
+	uint64_t now;
+
+	if (!a->gw_shown || !a->gw_changed)
+		return (UINT32_MAX);
+	now = now_ms();
+	if (now - a->gw_drawn_ms < GW_DRAW_MS)
+		return ((uint32_t)(a->gw_drawn_ms + GW_DRAW_MS - now));
+	ui_gateway_show(&a->gw);
+	a->gw_changed = false;
+	a->gw_drawn_ms = now;
+	return (UINT32_MAX);
+}
+
+/*
+ * Reads the gateway's routing table from path into a->gw. Returns NULL,
+ * or a sentence for the page that says why there is no table.
+ */
+static const char *
+gateway_load(struct app *a, const char *path)
+{
+	static char text[GW_CONF_MAX + 1];
+	static char problem[PATH_MAX + 100];
+	size_t len;
+	FILE *f;
+	int error;
+
+	f = fopen(path, "r");
+	if (f == NULL) {
+		error = errno;
+		log_msg(LOG_WARN, "gateway: %s: %s", path, strerror(error));
+		snprintf(problem, sizeof(problem),
+		    "No routing table. %s cannot be read: %s.", path,
+		    strerror(error));
+		return (problem);
+	}
+	len = fread(text, 1, sizeof(text), f);
+	error = ferror(f) ? EIO : len > GW_CONF_MAX ? EFBIG : 0;
+	fclose(f);
+	if (error != 0) {
+		log_msg(LOG_WARN, "gateway: %s: %s", path, strerror(error));
+		snprintf(problem, sizeof(problem),
+		    "No routing table. %s cannot be read: %s.", path,
+		    strerror(error));
+		return (problem);
+	}
+	if (!gw_parse(&a->gw, text, len)) {
+		log_msg(LOG_WARN, "gateway: %s: line %u cannot be read", path,
+		    a->gw.bad_line);
+		snprintf(problem, sizeof(problem),
+		    "No routing table. Line %u of %s cannot be read.",
+		    a->gw.bad_line, path);
+		return (problem);
+	}
+	log_msg(LOG_INFO, "gateway: %zu routes from %s, copies on port %u",
+	    a->gw.n, path, (unsigned)a->gw.local_port);
+	return (NULL);
+}
+
+/*
  * The signal catcher. The signals are blocked in every thread, so they
  * come only here, and the UI thread stops at its next pulse.
  */
@@ -364,7 +517,7 @@ arm(struct app *a, uint32_t ms)
  * start-up. Returns 0 or an errno value.
  */
 static int
-pages(struct app *a)
+pages(struct app *a, const char *gw_problem)
 {
 	lv_obj_t *page;
 	int error;
@@ -381,17 +534,24 @@ pages(struct app *a)
 	page = ui_page_add("Ambient light", NULL, NULL);
 	if (page == NULL)
 		return (ENOMEM);
-	return (ui_ambient_create(page, wheel_event, a));
+	error = ui_ambient_create(page, wheel_event, a);
+	if (error != 0)
+		return (error);
+	page = ui_page_add("Gateway", gateway_page, a);
+	if (page == NULL)
+		return (ENOMEM);
+	return (ui_gateway_create(page, &a->gw, gw_problem));
 }
 
 /*
  * Sets up the channel, the timer, the signals, LVGL, the window, the
- * pages, the CAN reader and the UDP port. Returns 0 or an errno value,
- * after logging the cause.
+ * pages, the CAN reader, the UDP port and the gateway's feed. Returns 0
+ * or an errno value, after logging the cause.
  */
 static int
 start(struct app *a, const struct opts *o)
 {
+	const char *gw_problem;
 	struct sigevent sev;
 	pthread_t tid;
 	sigset_t set;
@@ -439,7 +599,8 @@ start(struct app *a, const struct opts *o)
 		log_msg(LOG_ERROR, "display: %s", strerror(error));
 		return (error);
 	}
-	error = pages(a);
+	gw_problem = gateway_load(a, o->gw_conf);
+	error = pages(a, gw_problem);
 	if (error != 0) {
 		log_msg(LOG_ERROR, "screen: %s", strerror(error));
 		return (error);
@@ -455,6 +616,9 @@ start(struct app *a, const struct opts *o)
 		log_msg(LOG_ERROR, "udp: %s: %s", o->node, strerror(error));
 		return (error);
 	}
+	feed_start(a->gw.local_port, a->coid, PULSE_FEED);
+	/* The app starts on another page, so the lanes stand still. */
+	gw_lanes_set(&a->lanes, false, now_ms());
 	return (0);
 }
 
@@ -467,7 +631,7 @@ options(int argc, char *argv[], struct opts *o, unsigned long *rgb,
 	char *end;
 	int c;
 
-	while ((c = getopt(argc, argv, "c:d:i:n:p:s:t:vV")) != -1) {
+	while ((c = getopt(argc, argv, "c:d:g:i:n:p:s:t:vV")) != -1) {
 		switch (c) {
 		case 'c':
 			errno = 0;
@@ -481,6 +645,9 @@ options(int argc, char *argv[], struct opts *o, unsigned long *rgb,
 			if (errno != 0 || *optarg == '\0' || *end != '\0' ||
 			    o->display < 0)
 				usage();
+			break;
+		case 'g':
+			o->gw_conf = optarg;
 			break;
 		case 'i':
 			o->ifname = optarg;
@@ -521,7 +688,7 @@ main(int argc, char *argv[])
 {
 	static struct app app;
 	struct opts o = { -1, DEFAULT_IF, DEFAULT_SOCK, DEFAULT_T1S_SOCK,
-		DEFAULT_NODE, RING_PORT };
+		DEFAULT_NODE, RING_PORT, DEFAULT_GW_CONF };
 	struct _pulse pulse;
 	struct light_rgb rgb;
 	enum ambient_view old;
@@ -547,8 +714,14 @@ main(int argc, char *argv[])
 		return (1);
 
 	for (;;) {
-		ms = lv_timer_handler();
+		ms = gateway_draw(&app);
+		wait = lv_timer_handler();
+		if (wait < ms)
+			ms = wait;
 		wait = ambient_pump(&app);
+		if (wait < ms)
+			ms = wait;
+		wait = lanes_pump(&app);
 		if (wait < ms)
 			ms = wait;
 		arm(&app, ms < TICK_MS ? (ms == 0 ? 1 : ms) : TICK_MS);
@@ -573,6 +746,9 @@ main(int argc, char *argv[])
 		case PULSE_UDP:
 			udp_pulse(&app);
 			break;
+		case PULSE_FEED:
+			feed_pulse(&app);
+			break;
 		case PULSE_QUIT:
 			disp_close();
 			log_msg(LOG_INFO, "%u taps, %u reports, %u bad",
@@ -585,6 +761,8 @@ main(int argc, char *argv[])
 			    (unsigned)app.ambient.gets,
 			    (unsigned)app.ambient.states,
 			    (unsigned)app.ambient.bad);
+			log_msg(LOG_INFO, "%u LANE_CMD",
+			    (unsigned)app.lane_cmds);
 			return (0);
 		default:
 			break;
@@ -594,6 +772,7 @@ main(int argc, char *argv[])
 		old = ambient_view(&app.ambient);
 		if (ambient_tick(&app.ambient, now_ms()))
 			ambient_show(&app, old);
+		feed_tick(now_ms());
 	}
 	disp_close();
 	return (1);
