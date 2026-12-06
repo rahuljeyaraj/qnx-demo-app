@@ -70,13 +70,17 @@ The points that matter most:
 - `/* */` comments only.
 - `snake_case` names. Non-static symbols start with `light_` (the
   light's frames and state), `can_` (CAN port), `sock_` (sockets in an
-  io-sock instance), `disp_` (Screen layer), `ui_` (the screen), `log_`
-  (log) or `t_` (test harness); everything else is `static`. Macros and
-  enum values are `UPPER_CASE`.
+  io-sock instance), `disp_` (Screen layer), `ui_` (the screen and its
+  pages), `log_` (log) or `t_` (test harness); everything else is
+  `static`. Macros and enum values are `UPPER_CASE`.
 - The light's frames and state are C99 and include no QNX headers, so
   they build and are tested on any host. The rest of the app is QNX
   code. Only `src/can.c` includes `hw/socketcan.h`, and only
   `src/display.c` includes Screen's headers.
+- Each page of the screen is a file `src/ui_<page>.c`. `pages()` in
+  `src/main.c` adds it with `ui_page_add()`, which makes its tab and
+  returns the object to build the page in. The tabs come in the order of
+  the calls, and the first page is shown at start-up.
 - Sockets are made with `sock_open()`, which takes the io-sock instance,
   never with `SOCK` set for the whole process.
 - Only the UI thread calls LVGL. Other threads hand their results over

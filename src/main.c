@@ -63,6 +63,7 @@ start-up.
 #include "light.h"
 #include "log.h"
 #include "lvgl.h"
+#include "ui.h"
 #include "ui_light.h"
 #include "version.h"
 
@@ -221,6 +222,25 @@ arm(struct app *a, uint32_t ms)
 }
 
 /*
+ * Builds the pages, in the order of the demo. The first is shown at
+ * start-up. Returns 0 or an errno value.
+ */
+static int
+pages(struct app *a)
+{
+	lv_obj_t *page;
+	int error;
+
+	error = ui_create();
+	if (error != 0)
+		return (error);
+	page = ui_page_add("CAN light", NULL, NULL);
+	if (page == NULL)
+		return (ENOMEM);
+	return (ui_light_create(page, tapped, a));
+}
+
+/*
  * Sets up the channel, the timer, the signals, LVGL, the window, the
  * screen and the CAN reader. Returns 0 or an errno value, after logging
  * the cause.
@@ -275,7 +295,7 @@ start(struct app *a, int display, const char *ifname, const char *sock)
 		log_msg(LOG_ERROR, "display: %s", strerror(error));
 		return (error);
 	}
-	error = ui_light_create(tapped, a);
+	error = pages(a);
 	if (error != 0) {
 		log_msg(LOG_ERROR, "screen: %s", strerror(error));
 		return (error);
