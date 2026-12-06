@@ -76,6 +76,21 @@ The first release.
   the driver set it up.
 - The presenter's guide for the chip reset and for a kill of the
   10BASE-T1S io-sock instance.
+- Music over the 10BASE-T1S bus. `tools/music-send.py` streams a 16-bit
+  WAV file from the laptop in UDP packets of 5 ms, paced in real time,
+  with sequence numbers. `music-rx` on the Pi takes them into a jitter
+  buffer and plays them through io-snd with libasound. It counts lost,
+  late and duplicate packets and underruns, keeps the buffer level
+  against the drift between the two clocks, opens its socket and the
+  sound card again when they fail, logs to slog2 and writes a status
+  file. `tools/music-wav.py` writes test WAV files.
+- A fourth page, "Music", which shows the stream and its counts from
+  music-rx's status file (option `-m`).
+- The example start script starts io-snd with the ReSpeaker HAT's codec,
+  `config/io-snd.conf.example`, in place of the system's io-snd, and
+  sets its volume. `plms` runs music-rx as an ordinary user.
+- The presenter's guide for the music.
 - Host tests of the light's frames and state, the ring's messages and
-  state, the colour wheel, and the gateway page's table, counts and
-  LANE_CMD.
+  state, the colour wheel, the gateway page's table, counts and
+  LANE_CMD, and the music stream's packets, jitter buffer and status
+  file.

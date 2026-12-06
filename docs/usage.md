@@ -9,7 +9,7 @@ SPDX-License-Identifier: Apache-2.0
 
 ```
 demo-app [-v] [-c rrggbb] [-d display] [-i interface] [-s prefix]
-         [-t prefix] [-n address] [-p port] [-g file]
+         [-t prefix] [-n address] [-p port] [-g file] [-m file]
 demo-app -V
 ```
 
@@ -23,6 +23,7 @@ demo-app -V
 | `-n address` | `192.0.2.10` | The IPv4 address of the 10BASE-T1S node |
 | `-p port` | `50010` | The UDP port of the ring on that node |
 | `-g file` | `/data/demo/gateway.conf` | The configuration file of t1s-gateway, for the page "Gateway" |
+| `-m file` | `/dev/shmem/music-rx` | The status file of music-rx, for the page "Music" |
 | `-v` | | Verbose: log every touch and every colour the ring reports too, and write every log message to stderr |
 | `-V` | | Print the version and exit |
 
@@ -37,9 +38,9 @@ app then tries again, as when the instance stops.
 
 ## What the screen shows
 
-The screen has three pages. The tabs at the top right, "CAN light",
-"Ambient light" and "Gateway", switch between them. The app starts on
-"CAN light".
+The screen has four pages. The tabs at the top right, "CAN light",
+"Ambient light", "Gateway" and "Music", switch between them. The app
+starts on "CAN light".
 
 ### CAN light
 
@@ -133,11 +134,40 @@ command without a change. `docs/frames.md` of
 [can-node-rp2350](https://github.com/rahuljeyaraj/can-node-rp2350)
 describes LANE_CMD and the lanes.
 
+### Music
+
+The page shows the music stream that `music-rx` takes from the
+10BASE-T1S bus and plays ([below](#music-over-the-10base-t1s-bus)).
+While the page is shown, the app reads music-rx's status file, the file
+of `-m`, four times a second. The page changes nothing.
+
+| Large line | When |
+|---|---|
+| Playing | A stream plays |
+| Filling the buffer | A stream has started, and music-rx holds back its start, or it ran empty and fills again |
+| Waiting for a stream | music-rx runs, and no stream comes |
+| Sound card not open | A stream comes, and music-rx cannot open the sound card. It tries again every second |
+| Receiver not running | There is no status file, or music-rx last wrote it more than 2 s ago, or it has stopped |
+
+| Row | Meaning |
+|---|---|
+| Stream | The stream's sample rate and the sender's address, or "none" |
+| Load on the bus | The stream's bits on the bus in the last half second, with the headers of each frame, and their share of the bus's 10 Mbit/s |
+| Buffered | The music music-rx holds in its jitter buffer |
+| Packets | The stream's packets music-rx took |
+| Lost | Packets that did not come in time to be played |
+| Late | Packets that came after their place was played |
+| Underruns | Times the jitter buffer ran empty |
+| Sound card underruns | Times the sound card ran empty |
+
+The counts are those of music-rx since it started.
+
 ## What the Pi runs first
 
 The app needs Screen, a touch service and a CAN interface. The rest of
-the demo also needs the 10BASE-T1S interface. The Raspberry Pi 4 Quick
-Start Target Image starts Screen and an mtouch for USB touch screens.
+the demo also needs the 10BASE-T1S interface and the HAT's sound card.
+The Raspberry Pi 4 Quick Start Target Image starts Screen, an mtouch
+for USB touch screens and an io-snd for the Pi's own headphone jack.
 The rest comes from the start script
 [config/start-demo.sh.example](../config/start-demo.sh.example). Copy it
 to the Pi as `start-demo.sh`, put these files in the directory its `D`
@@ -159,39 +189,46 @@ names (`/data/demo` by default), and run it as root.
 | `gateway.conf` | [config/gateway.conf.example](../config/gateway.conf.example) |
 | `mtouch.conf` | `config/mtouch.conf.example` of [qnx-gt911](https://github.com/rahuljeyaraj/qnx-gt911), with `display` set to the display the app uses |
 | `libmtouch-gt911.so` | Built from qnx-gt911 |
-| `demo-app` | This repository |
+| `io-snd.conf` | [config/io-snd.conf.example](../config/io-snd.conf.example) |
+| `sndrv-mixer-tlv320aic3104.so` | Built from [qnx-tlv320aic3104](https://github.com/rahuljeyaraj/qnx-tlv320aic3104) |
+| `demo-app`, `music-rx` | This repository |
 
-The script does five things, in this order.
+The script does six things, in this order.
 
-1. It stops `demo-app`, `plms`, `t1s-gateway`, every mtouch, the io-sock
-   instances `/alt` and `/can`, and the SPI driver, so it can be run
-   again on a running Pi. The users of a bus go first, then the bus.
-   `plms` goes before the processes it started, or it would start them
-   again.
+1. It stops `demo-app`, `plms`, `t1s-gateway`, `music-rx`, every mtouch,
+   every io-snd, the io-sock instances `/alt` and `/can`, and the SPI
+   driver, so it can be run again on a running Pi. The users of a bus go
+   first, then the bus. `plms` goes before the processes it started, or
+   it would start them again.
 2. It starts the SPI driver again with `spi.conf`. The driver reads its
    configuration only at start-up.
-3. It starts `plms` with `plms.conf`. `plms` starts both buses and the
-   gateway, and starts each of them again when it ends (below). The
-   script waits until the gateway runs, then logs whether each bus came
-   up and what `plms` runs.
-4. It starts mtouch with the GT911 driver, in place of the system's.
+3. It starts `plms` with `plms.conf`. `plms` starts both buses, the
+   gateway and `music-rx`, and starts each of them again when it ends
+   (below). The script waits until the gateway runs, then logs whether
+   each bus came up and what `plms` runs.
+4. It starts io-snd with `io-snd.conf`, in place of the system's, and
+   sets the sound card's volume and switches
+   ([below](#the-sound-card)).
+5. It starts mtouch with the GT911 driver, in place of the system's.
    Only one mtouch can serve Screen.
-5. It starts `demo-app` as an ordinary user.
+6. It starts `demo-app` as an ordinary user.
 
 It writes what it did to `start-demo.log` in the same directory. When a
-bus does not come up, the log says so and the script goes on. A reboot
-puts the image's own SPI driver set-up and mtouch back.
+bus or the sound card does not come up, the log says so and the script
+goes on. A reboot puts the image's own SPI driver set-up, mtouch and
+io-snd back.
 
 ### The buses and the gateway under plms
 
 QNX's Process Launch and Monitor Service (QPLMS), the program `plms`,
-starts the module `demo` of `plms.conf`. It has three components.
+starts the module `demo` of `plms.conf`. It has four components.
 
 | Component | Runs | After each start |
 |---|---|---|
 | `can_sock` | The io-sock instance `/can` with QNX's SocketCAN module and the MCP2518FD driver | `can-setup.sh` sets the bit timing every node on the bus shares and brings `can0` up |
 | `t1s_sock` | The io-sock instance `/alt` with the 10BASE-T1S driver and `lan865x.conf` | `t1s-setup.sh` waits for `lan865x0`, gives it the address 192.0.2.1/24, and adds `qnxuser` to the access list of the instance's BPF device, `/alt/dev/bpf` |
 | `t1s_gateway` | `t1s-gateway` with `gateway.conf`, as `qnxuser` (uid 1000) | |
+| `music_rx` | `music-rx -t /alt`, as `qnxuser` | |
 
 When a component's process ends without `plms` asking it to, after a
 crash or a kill from a shell, `plms` waits `wait_time`, 3000 ms, and
@@ -206,6 +243,13 @@ needs no root for anything else. It starts once both instances have
 started (`depend`, "stateless"). A new start of an instance does not
 restart the gateway. The gateway closes that bus and opens it again by
 itself once the instance is back. demo-app does the same with its sockets.
+`music-rx` starts once `/alt` has started, and opens its socket again
+by itself in the same way.
+
+io-snd is not a component. It goes into the background by itself once
+its drivers have loaded, so `plms` could not watch it, and it exits at
+start-up when the codec does not answer, where a new start would not
+help. The start script starts it.
 
 To see what `plms` runs, as root:
 
@@ -248,6 +292,272 @@ terminator. The node sits in between, without one. Tools on the Pi reach
 the bus through the `SOCK` environment variable, for example
 `SOCK=/alt ifconfig lan865x0`. [demo.md](demo.md) has what the
 presenter types.
+
+## Music over the 10BASE-T1S bus
+
+The laptop streams music over the 10BASE-T1S bus to the Pi, next to the
+frames of the ambient light and the gateway. On the Pi, `music-rx`
+takes the stream and plays it through io-snd, on the Seeed ReSpeaker
+2-Mics Pi HAT v2.0. io-snd drives the HAT with QNX's I2S driver
+`bcm2711_pcm` and the TLV320AIC3104 mixer driver of
+[qnx-tlv320aic3104](https://github.com/rahuljeyaraj/qnx-tlv320aic3104).
+The HAT's headphone jack and its speaker connector both play.
+
+```
+laptop                    10BASE-T1S              Pi
+music-send.py --UDP 50020--> lan865x0 (/alt) --> music-rx --> io-snd --> HAT
+```
+
+### The sound card
+
+The start script starts io-snd with `io-snd.conf`:
+
+```sh
+LD_LIBRARY_PATH=/data/demo:/system/lib/dll:/system/lib io-snd -c /data/demo/io-snd.conf
+```
+
+io-snd takes the mixer driver from `/data/demo` and the I2S driver from
+the image. The file's comments say why each setting is there. In short,
+the I2S driver takes 16-bit samples at up to 48000 Hz on DMA channels 9
+and 6, and the codec drives the I2S clocks from the HAT's 24.576 MHz
+oscillator. The card is called "BCM2711 pcm":
+
+```sh
+aplay -l
+```
+
+The script first stops every io-snd, the system's too, so this card is
+the only one. Then it sets the volume and switches on the outputs:
+
+| Control | Value |
+|---|---|
+| Master Playback Volume | `MUSIC_VOLUME` of the script, 95 by default: 0 to 127 in 0.5 dB steps from -63.5 dB, so 95 is -16 dB |
+| Master Playback Switch, Headphone Playback Switch, Speaker Playback Switch | on |
+
+To change the volume while the demo runs:
+
+```sh
+amixer -c "BCM2711 pcm" cset name='Master Playback Volume' 100,100
+```
+
+A new start of io-snd starts the controls at the driver's defaults
+again, so put a volume that stays into `MUSIC_VOLUME`. The mixer driver
+logs each stream it sets up (`verbose=1` in the file):
+
+```sh
+sudo slog2info | grep tlv320aic3104
+```
+
+`docs/usage.md` of qnx-tlv320aic3104 describes the controls and the
+driver's log.
+
+### music-rx
+
+```
+music-rx [-v] [-t prefix] [-p port] [-D device] [-b ms] [-o file]
+music-rx -V
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `-t prefix` | `/alt` | The io-sock instance to take the stream in. An empty prefix keeps `SOCK` |
+| `-p port` | `50020` | The UDP port |
+| `-D device` | `plughw:CARD=BCM2711 pcm,DEV=0` | The ALSA PCM device to play on |
+| `-b ms` | `100` | The music to hold before playing, 20 to 1000 ms |
+| `-o file` | `/dev/shmem/music-rx` | The status file, written again twice a second. `-o ""` writes none |
+| `-v` | | Write every log message to stderr as well |
+| `-V` | | Print the version and exit |
+
+`plms` runs it as `qnxuser`. It needs no root. A UDP socket in `/alt`
+and the sound card are open to every user.
+
+It has three threads. The network thread takes each packet from the
+socket and puts it into a jitter buffer in order of its sequence
+number. The play thread takes the music out of the buffer and writes it
+to the sound card with libasound, which waits while the card's buffer
+is full. So the sound card's clock sets the pace. The main thread waits
+for signals and writes the status file. The network and play threads
+run at priorities 19 and 20, above ordinary programs such as the app,
+so drawing the screen does not hold them up.
+
+What it does with the stream:
+
+- The first packet of a stream opens the sound card at the stream's
+  rate. The music starts once the buffer holds 100 ms (`-b`).
+- A packet that has not come by the time its place is played is lost.
+  music-rx plays silence in its place. A packet that comes after that is
+  late, and is dropped.
+- When the buffer runs empty, music-rx plays silence until it holds
+  100 ms again. That is an underrun. While it fills, it skips the
+  packets that are still missing before the first one it holds, and
+  counts them lost. So after a long gap it does not wait for packets
+  that will not come.
+- The silence of a gap starts at the last sound played and falls to 0
+  over one packet. The first packet after a gap rises from 0. So a gap
+  does not click.
+- The laptop's clock and the sound card's clock differ a little, so the
+  buffer slowly fills or drains. When its level is 15 ms away from
+  where it settled at the start, music-rx drops or repeats one frame per
+  packet until the level is back.
+- The stream ends with the sender's END packet, or when no packet comes
+  for 2 s. music-rx then lets the card play what it holds and closes
+  it, so other programs, such as `aplay`, can use it until the next
+  stream.
+- A new stream, with a new stream ID or rate, takes over once the old
+  one has sent nothing for 250 ms. Before that, its packets are dropped.
+- When the socket fails, for example because `/alt` was started again,
+  music-rx opens it again every second until it can. When the sound card
+  cannot be opened, it tries again every second, and the stream goes on
+  in silence meanwhile.
+
+#### The status file
+
+```sh
+cat /dev/shmem/music-rx
+```
+
+Each line is a key and a value. The page "Music" shows them.
+
+| Key | Meaning |
+|---|---|
+| `state` | `idle`, `filling` (holding back before playing), `playing`, or `stopped` once music-rx has ended |
+| `from` | The sender's address |
+| `id`, `rate` | The stream's ID and sample rate |
+| `level_ms`, `target_ms` | The music in the buffer, and what it holds before playing |
+| `kbit_s` | The stream's load on the bus in the last half second, with the headers of each frame |
+| `packets`, `lost`, `late`, `dup` | Packets taken, lost, late, and taken twice |
+| `bad` | Datagrams that were not stream packets |
+| `other` | Packets of another stream, dropped while one played |
+| `underruns`, `xruns` | Times the jitter buffer, and the sound card, ran empty |
+| `streams` | Streams since music-rx started |
+| `drift` | Frames dropped (below 0) or repeated (above 0) for the clocks |
+| `pcm_error` | 0, or the error number of the last failure to open the sound card |
+| `updated_ms` | When the file was written, in ms of `CLOCK_MONOTONIC` |
+
+The counts are since music-rx started. The file lives in `/dev/shmem`,
+in memory, and is written again in place twice a second.
+
+#### The log
+
+```sh
+slog2info -b music_rx
+```
+
+```
+music-rx 0.1.0: UDP port 50020 in /alt, plughw:CARD=BCM2711 pcm,DEV=0, 100 ms buffer, status /dev/shmem/music-rx
+net: listening on UDP port 50020 in /alt
+stream af68 from 192.0.2.2: 48000 Hz, 240 frames a packet
+stream af68: playing, 95 ms held
+pcm: plughw:CARD=BCM2711 pcm,DEV=0 open at 48000 Hz, buffer 2304 frames, period 768
+stream af68: playing, 40 ms held, 1663 kbit/s on the bus
+the last 10 s: 1919 packets, 0 lost, 0 late, 0 dup, 0 underruns, 0 sound card underruns, 0 frames for the clock
+stream af68: ended by the sender
+stream af68: 2801 packets, 0 lost, 0 late, 0 dup, 0 underruns, 0 sound card underruns, 0 frames for the clock
+```
+
+| Message | Meaning |
+|---|---|
+| `stream ... from ...: ... Hz, ... frames a packet` | A stream started |
+| `stream ...: playing, ... ms held` | The buffer held enough, and the music started |
+| `pcm: ... open at ... Hz, ...` | The sound card was opened, with the buffer and period libasound chose |
+| `stream ...: ..., ... ms held, ... kbit/s on the bus` and `the last 10 s: ...` | Every 10 s while a stream plays: its state and its counts in those 10 s |
+| `stream ...: ended by the sender`, `... no packet for 2000 ms; stopped`, `... another stream took over` | The stream ended, and why. The next line has its counts |
+| `stream ... from ...: back after a gap, ... packets lost` | The stream came back after it had stopped for 2 s, for example after a chip reset |
+| `stream ...: ... packets lost in a gap; filling the buffer again` | The stream jumped ahead by more than the buffer holds. Its music starts again after 100 ms |
+| `stream ...: the buffer ran empty (... so far); silence until it holds 100 ms again` | An underrun |
+| `pcm: the sound card ran empty (... so far)` | The sound card ran empty: the play thread was held up |
+| `pcm: ...: ...; trying again`, `pcm: open again` | The sound card could not be opened, then could |
+| `net: ...: port 50020: ...; trying again`, `net: recvfrom: ...; opening the socket again` | The socket failed or could not be made, for example while `/alt` starts again |
+| `datagram from ... dropped: not a stream packet (... so far)` | Logged at the first such datagram and then at every hundredth |
+| `packet of another stream from ... dropped while stream ... plays (... so far)` | Logged at the first and then at every hundredth |
+
+`kill -HUP` makes it log its counts since it started. SIGTERM and SIGINT
+stop it. It then writes `state stopped` into the status file.
+
+### The music stream
+
+The laptop sends the music in UDP datagrams to port 50020 of the Pi,
+one packet in each, paced in real time. A packet is a 16-byte header
+and up to 364 frames of 16-bit stereo PCM, little-endian, left first,
+as in a WAV file. The numbers in the header are big-endian.
+
+| Byte | Size | Field |
+|---|---|---|
+| 0 | 2 | `M` `S` |
+| 2 | 1 | Version, 1 |
+| 3 | 1 | Flags. Bit 0 is END: the sender's last packet, which may hold no frames |
+| 4 | 2 | Stream ID, new each time the sender starts |
+| 6 | 2 | Frames in the packet |
+| 8 | 4 | Sequence number: 0 for the first packet, then one more each |
+| 12 | 4 | Sample rate in Hz: 8000, 11025, 16000, 22050, 24000, 32000, 44100 or 48000, the rates the codec driver takes. The sender sends 44100 or 48000 |
+
+`tools/music-send.py` puts 5 ms of music in each packet: 240 frames at
+48000 Hz, 220 at 44100 Hz. That is 200 packets a second. At 48000 Hz a
+packet is a 976-byte datagram, and with its UDP, IPv4 and Ethernet
+headers, preamble and gap between frames it takes about 1042 bytes of
+the bus: about 1.67 Mbit/s, a sixth of the bus's 10 Mbit/s. At 44100 Hz
+it is about 1.54 Mbit/s. So the lights, the lanes and a large download
+still have most of the bus.
+
+### The sender
+
+`tools/music-send.py` runs on the laptop with Python 3 and nothing
+else:
+
+```sh
+py -3 tools/music-send.py track.wav
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--to` | `192.0.2.1` | The Pi's address |
+| `--port` | `50020` | music-rx's port |
+| `--from` | `192.0.2.2` | The laptop's address on the bus, the EVB's. The packets leave through the EVB. `--from ""` lets the laptop pick |
+| `--loop` | | Start the file again at its end, until Ctrl+C |
+| `--seconds` | | Stop after this many seconds of music |
+| `--start` | `0` | Start this many seconds into the file |
+| `--packet-ms` | `5` | The music in each packet, 1 to 7 ms |
+
+It takes a WAV file of 16-bit PCM at 44100 or 48000 Hz, stereo or mono.
+It sends mono as stereo. It prints a line twice a second with where it
+is in the file and the load on the bus, and a summary at the end:
+
+```
+stream af68: chords.wav, 48000 Hz, 16-bit stereo, 0:32, to 192.0.2.1:50020, 240 frames a packet, about 1667 kbit/s on the bus
+stream af68: 2800 packets, 14.0 s of music in 14.0 s, 1668 kbit/s on the bus, 0 stalls, sends at most 0.0 ms late
+```
+
+Ctrl+C stops it, and it sends the END packet, so the Pi stops playing at
+once. When the laptop was held up for more than 0.2 s, the sender counts
+a stall and goes on from there, rather than sending the music it missed
+all at once.
+
+To stream another file, convert it to such a WAV first, for example
+with [FFmpeg](https://ffmpeg.org/):
+
+```sh
+ffmpeg -i track.flac -ac 2 -ar 48000 -sample_fmt s16 track.wav
+```
+
+### Test files
+
+`tools/music-wav.py` writes test WAV files made from sine waves, so they
+carry no one else's music:
+
+```sh
+py -3 tools/music-wav.py chords.wav
+py -3 tools/music-wav.py -k tone -s 600 tone.wav
+```
+
+| Kind (`-k`) | Sound |
+|---|---|
+| `chords` (the default) | Four chords, C, A minor, F and G, 2 s each, again and again |
+| `sweep` | One tone rising from 50 Hz to 15 kHz |
+| `tone` | A steady 1 kHz tone. A click or a gap is easy to hear in it |
+| `lr` | 440 Hz in the left channel for 1 s, then 880 Hz in the right for 1 s |
+
+`-s` sets the length in seconds (32 by default) and `-r` the rate,
+44100 or 48000 (the default). The peak level is -12 dBFS.
 
 ## Holding the MAC-PHY in reset
 
@@ -417,6 +727,29 @@ their process IDs.
 | Six such kills in one run of `plms` | After the sixth, `current state = FAULT`, and `plmsctrl listall` shows `t1s_sock` in the Fault state. `plmsctrl start t1s_sock` brings it back |
 | As root, `kill -9` the process of `/can` | `plms` starts `/can` again and runs `can-setup.sh`. `SOCK=/can ifconfig can0` shows `UP,RUNNING`. The app and the gateway open `can0` again by themselves |
 
+The checks of the music need the HAT on the Pi and the laptop on the
+bus through the EVB. They run from the repository on the laptop, with
+`slog2info -b music_rx -w` in a terminal on the Pi. Make the test files
+first:
+
+```sh
+py -3 tools/music-wav.py -k tone tone48.wav
+py -3 tools/music-wav.py -k tone -r 44100 tone44.wav
+```
+
+| Check | Passes when |
+|---|---|
+| On the Pi, `aplay -l` | It lists the card `BCM2711 pcm` |
+| Copy `tone48.wav` to the Pi and play it with `aplay -D "plughw:CARD=BCM2711 pcm,DEV=0"` while music-rx waits | The tone plays from the HAT. music-rx keeps waiting |
+| `py -3 tools/music-send.py tone48.wav` | The log has the lines of a stream's start, a line of counts every 10 s, then `ended by the sender` and the stream's counts with `0 lost, 0 late`. The tone plays all through |
+| The same with `tone44.wav` | The same at 44100 Hz |
+| Tap the tab "Music" while a stream plays | The large line says "Playing", the load is about 1660 kbit/s, and the counts go up |
+| `py -3 tools/music-send.py --loop track.wav` for 10 minutes, with the page "Gateway" shown | No underruns. A few lost packets at most, each one counted in `rx_fcs_err` or `rx_incomplete` of `SOCK=/alt sysctl hw.lan865x.stats`. The lanes keep their 125 ms and the pings their replies |
+| `/data/demo/chip-reset.sh 3` while a stream plays | The music stops. The log has `no packet for 2000 ms; stopped`, then `back after a gap, ... packets lost`. The music comes back |
+| As root, `kill -9` the process of `/alt` while a stream plays | The log has `net: recvfrom: ...; opening the socket again`, then `net: listening on UDP port 50020 in /alt`. The music comes back |
+| `kill -HUP` music-rx's process | The log has its counts since it started |
+| Two senders at once, the second started a few seconds after the first | The first plays. The log has `packet of another stream ... dropped`. When the first ends, the second takes over within 250 ms |
+
 ## Touches without a finger
 
 `make tools` builds `build/aarch64le/inject-touch`, a test tool that is
@@ -435,7 +768,9 @@ is a tap. Points are in the display's pixels. For example, on a
 the wheel from red to cyan, then taps the tab "Gateway":
 
 ```sh
-inject-touch 1532,93
+inject-touch 1376,93
 inject-touch -i 10 633,300 633,400 633,500 633,600 633,700
-inject-touch 1766,93
+inject-touch 1610,93
 ```
+
+The tabs "CAN light" and "Music" are at 1134,93 and 1786,93.

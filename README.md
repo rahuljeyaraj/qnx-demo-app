@@ -8,9 +8,10 @@ SPDX-License-Identifier: Apache-2.0
 A touch screen app for QNX 8.0 on the Raspberry Pi 4. It turns the ring
 light on a CAN node on and off, and it sets the colour of the ring on a
 10BASE-T1S node. It shows each ring as its node reports it. It also
-shows the routing table of the gateway between the two buses.
+shows the routing table of the gateway between the two buses, and the
+music stream the Pi plays from the 10BASE-T1S bus.
 
-The screen has three pages, with tabs at the top right. The first page
+The screen has four pages, with tabs at the top right. The first page
 has one round button. A tap sends a command over CAN. The button changes
 only when the node's state report comes back: lit in the light's colour
 when the light is on, grey when it is off. So the screen also follows a
@@ -30,6 +31,14 @@ the frames of each route from the copies the gateway sends it. While
 the page is shown, the app runs the lanes of the two nodes: colours
 that flow across the nodes' grids of pixels, one CAN frame per column,
 through the gateway.
+
+The fourth page shows the music stream. The laptop streams a WAV file
+over the 10BASE-T1S bus with `tools/music-send.py`. On the Pi,
+`music-rx`, a program of its own, takes the stream into a jitter buffer
+and plays it through io-snd, on the ReSpeaker HAT's codec under the
+driver of [qnx-tlv320aic3104](https://github.com/rahuljeyaraj/qnx-tlv320aic3104).
+The page shows what music-rx reports: the stream, its load on the bus,
+and its lost packets and underruns.
 
 The app draws with [LVGL](https://github.com/lvgl/lvgl) (MIT) into a QNX
 Screen window. LVGL is a git submodule. Touches come from QNX's mtouch
@@ -59,6 +68,7 @@ a GT911 touch glass under our touch driver, the CAN node and the
 | Touch | Any touch screen with an mtouch driver, such as a GT911 glass; or a USB mouse |
 | CAN | Microchip MCP2518FD board (Soldered 333020) on SPI0, with QNX's `can-mcp25xxfd` driver |
 | 10BASE-T1S | MikroElektronika Two-Wire ETH Click (LAN8651) on SPI0, with the driver of [qnx-t1s](https://github.com/rahuljeyaraj/qnx-t1s), which the demo's start script loads |
+| Sound | Seeed ReSpeaker 2-Mics Pi HAT v2.0 (TLV320AIC3104), with QNX's I2S driver `bcm2711_pcm` and the mixer driver of qnx-tlv320aic3104 |
 | CAN node | XIAO RP2350 with the can-node-rp2350 firmware |
 | 10BASE-T1S node | XIAO ESP32S3 with the t1s-node-esp32s3 firmware |
 
@@ -70,14 +80,16 @@ source <sdp>/qnxsdp-env.sh
 make SOCKETCAN_INC=<socketcan>/lib/can/public
 ```
 
-The result is `build/aarch64le/demo-app`. [docs/build.md](docs/build.md)
+The results are `build/aarch64le/demo-app` and `build/aarch64le/music-rx`.
+[docs/build.md](docs/build.md)
 says what you need. `make check` runs the host tests, which need no SDP.
 
 ## Usage
 
 ```sh
 demo-app [-v] [-c rrggbb] [-d display] [-i interface] [-s prefix]
-         [-t prefix] [-n address] [-p port] [-g file]
+         [-t prefix] [-n address] [-p port] [-g file] [-m file]
+music-rx [-v] [-t prefix] [-p port] [-D device] [-b ms] [-o file]
 ```
 
 By default the app uses `can0` in the io-sock instance `/can`, the
@@ -86,9 +98,10 @@ gateway's configuration in `/data/demo/gateway.conf`, and the first
 display with a monitor attached. [docs/usage.md](docs/usage.md)
 describes the options, what the Pi must run first, the start script of
 the demo [config/start-demo.sh.example](config/start-demo.sh.example),
-which runs both buses and the gateway under QNX's `plms`, the script
-that holds the 10BASE-T1S chip in reset, the log and the checks on the
-Pi. [docs/demo.md](docs/demo.md) says what the presenter does on the
+which runs both buses, the gateway and music-rx under QNX's `plms` and
+io-snd for the HAT, the music stream and its sender, the script that
+holds the 10BASE-T1S chip in reset, the log and the checks on the Pi.
+[docs/demo.md](docs/demo.md) says what the presenter does on the
 laptop.
 
 ## Licence

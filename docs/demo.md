@@ -17,6 +17,8 @@ part. Before the demo, the Pi runs `start-demo.sh`
 - The EVB-LAN8670-USB on a USB port, with the address 192.0.2.2/24 and
   PLCA on, as the coordinator with node ID 0. The bus plan is in
   [usage.md](usage.md#the-10base-t1s-bus).
+- Python 3 (`py -3` on Windows) and a clone of this repository, for the
+  music sender in `tools/`.
 
 ## 10BASE-T1S next to CAN
 
@@ -181,6 +183,53 @@ it and set the layout with `grid <corner> <way> [serp]`. `grid check`
 then shows white at the top left, red along the top and blue down the
 left side. `grid off` goes back to the lanes. The READMEs of
 t1s-node-esp32s3 and can-node-rp2350 describe the command.
+
+## Music over the 10BASE-T1S bus
+
+The same two wires that carry the lights and the gateway's frames also
+carry a stream of music. The Pi plays it through io-snd and our
+TLV320AIC3104 codec driver, on the ReSpeaker HAT's speaker.
+
+1. Tap "Music" at the top right of the touch screen. The page says
+   "Waiting for a stream".
+2. In a terminal on the laptop, in the qnx-demo-app folder:
+   ```sh
+   py -3 tools/music-send.py --loop track.wav
+   ```
+   The speaker plays the track. The page says "Playing", from
+   192.0.2.2, the laptop's EVB. The load on the bus is about a sixth of
+   its 10 Mbit/s. "Lost" and "Underruns" stay at 0.
+3. Tap "Gateway". The lanes flow while the music plays on. Both share
+   the bus.
+4. Ctrl+C in the laptop's terminal stops the music at once.
+
+Say that one 10BASE-T1S bus carries the control frames and a real-time
+media stream at the same time, and that the sound comes out through our
+codec driver.
+
+If there is time, tell the DMA story. QNX's I2S driver moves the
+samples with one of the Pi's DMA channels. On its default channel the
+sound did not play, because the SPI driver uses that channel. On
+channel 4 it clicked, because the graphics driver uses that one and
+clears its interrupt flag. The demo gives the I2S driver channels
+nobody else uses, 9 and 6, in its io-snd configuration.
+
+In Wireshark, the display filter `udp.port == 50020` shows the stream:
+200 packets a second from 192.0.2.2 to 192.0.2.1, between the other
+frames on the bus.
+
+### Before the demo, pick the track
+
+Pick a piece the demo may play in public. Convert it to a 16-bit WAV
+file at 48000 Hz, for example with FFmpeg:
+
+```sh
+ffmpeg -i track.flac -ac 2 -ar 48000 -sample_fmt s16 track.wav
+```
+
+Play it once from the laptop and set the volume by ear on the Pi
+([usage.md](usage.md#the-sound-card)). Without a track,
+`py -3 tools/music-wav.py chords.wav` writes a test file of chords.
 
 ## A hardware fault: the chip reset
 

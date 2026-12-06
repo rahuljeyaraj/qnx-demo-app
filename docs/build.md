@@ -40,7 +40,8 @@ holds `hw/socketcan.h`. Without either, or without the submodule, `make`
 stops and says what is missing.
 
 The first build compiles LVGL into `build/aarch64le/liblvgl.a`. The
-result is `build/aarch64le/demo-app`. It carries its use message and
+results are `build/aarch64le/demo-app` and `build/aarch64le/music-rx`,
+the receiver of the music stream. Each carries its use message and
 version, so on the target
 
 ```sh
@@ -49,6 +50,14 @@ demo-app -V
 ```
 
 print the options and the version. `make clean` removes `build/`.
+
+music-rx needs neither LVGL nor SocketCAN. It links QNX's libasound.
+
+```sh
+make music-rx
+```
+
+builds it alone, without `SOCKETCAN_INC`.
 
 ## Build the test tools
 
@@ -75,10 +84,12 @@ new submodule commit with the release named in the message.
 
 ## Run the host tests
 
-The portable part of the app is plain C99 and is tested on the build
-machine. It is the light's frames and state in `src/light.c`, the
-ring's messages and state in `src/ambient.c`, and the colour wheel in
-`src/wheel.c`.
+The portable part of the app and music-rx is plain C99 and is tested on
+the build machine. It is the light's frames and state in `src/light.c`,
+the ring's messages and state in `src/ambient.c`, the colour wheel in
+`src/wheel.c`, the gateway page's table and counts in `src/gateway.c`,
+the music stream's packets and jitter buffer in `src/stream.c`, and
+music-rx's status file in `src/music_status.c`.
 
 ```sh
 make check
