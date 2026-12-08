@@ -40,14 +40,14 @@ as waves, one CAN frame per column, through the gateway. The page shows
 the same waves in two rows of cells, one for each way. When a node goes
 quiet, its row fills with the gateway's red timeout frames.
 
-The fourth page, "Music", draws the music as a waveform. The laptop
+The fourth page, "Music", draws the spectrum of the music. The laptop
 streams a WAV file over the 10BASE-T1S bus with `tools/music-send.py`.
 On the Pi, `music-rx`, a program of its own, takes the stream into a
 jitter buffer and plays it through io-snd, on the ReSpeaker HAT's codec
 under the driver of
 [qnx-tlv320aic3104](https://github.com/rahuljeyaraj/qnx-tlv320aic3104).
-It also writes how loud the last two seconds were, and the page draws
-that, with a lost packet in red.
+Every 20 ms it also works out the spectrum of the music, and the page
+draws it as 32 bars, which turn red for a moment when a packet was lost.
 
 The fifth page, "IMU", shows QNX's thread priorities. Two threads read
 the IMU driver of

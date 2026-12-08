@@ -159,18 +159,18 @@ describes LANE_CMD and the lanes.
 
 ### Music
 
-The page draws how loud the music that `music-rx` plays is, as a
-waveform ([below](#music-over-the-10base-t1s-bus)). Each bar is 20 ms of
-music, drawn up and down from a centre line, and the newest is at the
-right. The page shows the last two seconds. A bar's height is the
-square root of the peak, so quiet music still shows. While the page is
-shown, the app reads music-rx's levels file, the file of `-m`, ten times
-a second. The page changes nothing.
+The page draws the spectrum of the music that `music-rx` plays
+([below](#music-over-the-10base-t1s-bus)). Each of its 32 bars is one
+frequency band, from 50 Hz at the left to 16 kHz at the right. The
+bands are spaced evenly in pitch. A bar is as tall as its band is loud.
+It rises at once and falls slowly, and a white cap marks its recent
+peak. While the page is shown, the app reads music-rx's levels file,
+the file of `-m`, 25 times a second. The page changes nothing.
 
 | Picture | When |
 |---|---|
-| Green bars moving to the left | A stream plays |
-| A red bar of full height | A packet was lost, and music-rx played silence in its place |
+| Green bars that move with the music | A stream plays |
+| Red bars, for a moment | A packet was lost, and music-rx played silence in its place |
 | A flat grey line | No stream plays, or music-rx has stopped, or its levels file is missing or more than 1 s old |
 
 music-rx's counts of packets, losses and underruns are in its status
@@ -449,7 +449,7 @@ music-rx -V
 | `-D device` | `plughw:CARD=BCM2711 pcm,DEV=0` | The ALSA PCM device to play on |
 | `-b ms` | `100` | The music to hold before playing, 20 to 1000 ms |
 | `-o file` | `/dev/shmem/music-rx` | The status file, written again twice a second. `-o ""` writes none |
-| `-w file` | `/dev/shmem/music-rx.levels` | The levels file, how loud the last two seconds of music were, written again ten times a second. `-w ""` writes none |
+| `-w file` | `/dev/shmem/music-rx.levels` | The levels file, with the spectrum of the music, written again 25 times a second. `-w ""` writes none |
 | `-v` | | Write every log message to stderr as well |
 | `-V` | | Print the version and exit |
 
@@ -460,11 +460,12 @@ It has three threads. The network thread takes each packet from the
 socket and puts it into a jitter buffer in order of its sequence
 number. The play thread takes the music out of the buffer and writes it
 to the sound card with libasound, which waits while the card's buffer
-is full. So the sound card's clock sets the pace. It also keeps how
-loud each 20 ms of it was. The main thread waits for signals and writes
-the status file and the levels file. The network and play threads
-run at priorities 19 and 20, above ordinary programs such as the app,
-so drawing the screen does not hold them up.
+is full. So the sound card's clock sets the pace. Every 20 ms it also
+works out the spectrum of the music it played
+([the levels file](#the-levels-file)). The main thread waits for
+signals and writes the status file and the levels file. The network
+and play threads run at priorities 19 and 20, above ordinary programs
+such as the app, so drawing the screen does not hold them up.
 
 What it does with the stream:
 
@@ -529,19 +530,26 @@ in memory, and is written again in place twice a second.
 cat /dev/shmem/music-rx.levels
 ```
 
-The page "Music" draws its waveform from this file. music-rx cuts what
-it plays into bins of 20 ms and keeps the peak of each, as the square
-root of its share of full scale, 0 to 100. A bin with silence in place
-of a lost packet is 255. The file holds the last 100 bins, two seconds.
+The page "Music" draws its bars from this file. music-rx cuts what it
+plays into hops of 20 ms. At the end of each hop it takes the last 2048
+frames it played, mixes them to mono, and works out their spectrum with
+a fast Fourier transform, through a Hann window. It sums the power into
+32 bands from 50 Hz to 16 kHz. The bands are spaced evenly in pitch, but
+each one holds at least one of the transform's bins. So in the bass,
+below about 230 Hz, each band is one bin, about 23 Hz, wide. A band's
+level runs from 0 to 100, for -70 dB to -10 dB below the power of a
+full-scale sine. A hop with silence in place of a lost packet counts as
+lost.
 
 | Key | Meaning |
 |---|---|
 | `state` | music-rx's state, as in the status file |
 | `updated_ms` | When the file was written, in ms of `CLOCK_MONOTONIC` |
-| `seq` | Bins made since music-rx started |
-| `levels` | The bins, oldest first |
+| `seq` | Hops made since music-rx started |
+| `lost` | Hops with a lost packet in them, since music-rx started |
+| `bands` | The newest hop's 32 levels, the lowest band first |
 
-It is written again in place ten times a second, and once more with the
+It is written again in place 25 times a second, and once more with the
 state `stopped` when music-rx ends.
 
 #### The log
