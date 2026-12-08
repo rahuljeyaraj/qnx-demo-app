@@ -10,7 +10,7 @@
  * wheel, and shows that ring as the node reports it. The third shows the
  * frames that the gateway passes between the two buses, and runs the
  * lanes of the two nodes while it is shown. The fourth shows the music
- * that music-rx plays, as a waveform from music-rx's levels file. The
+ * that music-rx plays, as a spectrum from music-rx's levels file. The
  * fifth is QNX's priority demo: two readers of the IMU at different
  * priorities, and a busy job between them. The sixth shows the
  * temperature and the humidity.
@@ -142,10 +142,11 @@ start-up.
 #define FEED_MAX 1500
 /*
  * The music page reads music-rx's levels file this often while it is
- * shown. music-rx writes it ten times a second, so a file older than
- * MUSIC_STALE_MS means music-rx is not running.
+ * shown, so the bars move smoothly. music-rx writes it 25 times a
+ * second, so a file older than MUSIC_STALE_MS means music-rx is not
+ * running.
  */
-#define MUSIC_DRAW_MS  100
+#define MUSIC_DRAW_MS  40
 #define MUSIC_STALE_MS 1000
 /*
  * The IMU page: the readers' priorities, the busy job's priority between

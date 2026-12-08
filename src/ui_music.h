@@ -4,11 +4,12 @@
  */
 
 /*
- * The music page on the screen: a waveform of the music that music-rx
- * plays, from its levels file (levels.h). The newest sound comes in at
- * the right, so the wave moves to the left. It is green while music
- * plays, with a red bar where a packet was lost, and a flat grey line
- * while no stream plays or music-rx is not running.
+ * The music page on the screen: the spectrum of the music that music-rx
+ * plays, from its levels file (levels.h). Each frequency band is a
+ * green bar, the bass at the left and the treble at the right, with a
+ * white cap at its recent peak. The bars turn red for a moment when a
+ * packet was lost. A flat grey line shows while no stream plays or
+ * music-rx is not running.
  *
  * Called from the UI thread only.
  */
