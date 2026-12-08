@@ -6,7 +6,7 @@
 # the demo without PLCA.
 #
 #   plca.sh          shows the setting and what the running driver uses
-#   plca.sh on       PLCA node ID 1, as in the bus plan
+#   plca.sh on       PLCA node ID 0, the coordinator, as in the bus plan
 #   plca.sh off      no PLCA: CSMA/CD
 #
 # The driver reads its PLCA settings only when it loads. So the script
@@ -24,7 +24,7 @@ CONF=$D/lan865x.conf
 T1S_SOCK=/alt
 IF=lan865x0
 COMPONENT=t1s_sock
-ON_ID=1
+ON_ID=0
 OFF_ID=255
 
 export SOCK=$T1S_SOCK
@@ -40,7 +40,7 @@ alt_pid() {
 	    'index($0, s "," ) || index($0, s " ") { print $1; exit }'
 }
 
-# What the running driver logged at load: "plca id 1 count 8 ...".
+# What the running driver logged at load: "plca id 0 count 8 ...".
 driver_plca() {
 	p=$(alt_pid)
 	[ -n "$p" ] || return
@@ -53,6 +53,7 @@ show() {
 	case $id in
 	'') echo "lan865x.conf: no plca_id; the driver's default is 255, PLCA off" ;;
 	$OFF_ID) echo "lan865x.conf: PLCA off (plca_id $id)" ;;
+	0) echo "lan865x.conf: PLCA on, node ID 0, the coordinator" ;;
 	*) echo "lan865x.conf: PLCA on, node ID $id" ;;
 	esac
 	d=$(driver_plca)
@@ -99,8 +100,8 @@ while [ $i -lt 150 ]; do
 	i=$((i + 1))
 	sleep 0.1
 done
-# The link: with PLCA on, it comes up once the coordinator's BEACONs
-# reach the new driver.
+# The link: with PLCA on, the Pi is the coordinator and sends the
+# BEACONs itself, so its link comes up as soon as the driver runs.
 while [ $i -lt 150 ] && ! ifconfig $IF 2>/dev/null | grep -q "status: active"; do
 	i=$((i + 1))
 	sleep 0.1
@@ -110,8 +111,8 @@ if ! ifconfig $IF 2>/dev/null | grep -q "status: active"; then
 	if [ "$ID" = "$OFF_ID" ]; then
 		echo "plca: $IF has no link yet" >&2
 	else
-		echo "plca: $IF has no link yet. With PLCA on it waits for the" \
-		    "coordinator: is the EVB's 10BASE-T1S Mode PLCA?" >&2
+		echo "plca: $IF has no link yet. As the coordinator it needs" \
+		    "no other node; look at the driver's log" >&2
 	fi
 	exit 1
 fi

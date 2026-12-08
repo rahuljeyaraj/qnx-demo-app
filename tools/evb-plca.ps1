@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 <#
 .SYNOPSIS
-Turns PLCA on or off in the EVB-LAN8670-USB, the bus's PLCA coordinator.
+Turns PLCA on or off in the EVB-LAN8670-USB, a PLCA follower on the bus.
 
 .DESCRIPTION
 The EVB's driver keeps its 10BASE-T1S settings as advanced properties of
@@ -10,7 +10,7 @@ the network adapter. This script shows them, or sets them for one mode
 and starts the adapter again, which is how the driver takes them.
 
   .\tools\evb-plca.ps1               shows the settings
-  .\tools\evb-plca.ps1 plca          PLCA coordinator: node ID 0, 8 nodes
+  .\tools\evb-plca.ps1 plca          PLCA follower: node ID 1
   .\tools\evb-plca.ps1 csma          CSMA/CD, link always up
   .\tools\evb-plca.ps1 csma -WhatIf  says what it would set, sets nothing
 
@@ -38,11 +38,13 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # The settings of each mode, in the order they are set. The PLCA ones
-# are the bus plan's: coordinator ID 0, 8 nodes, TO timer 32, no bursts.
+# are the bus plan's: follower ID 1 and TO timer 32. The Pi is the
+# coordinator. A follower does not use the node count and the burst
+# settings; they keep the bus plan's 8 nodes and no bursts.
 $settings = @{
 	plca = [ordered]@{
 		T1sModeEn          = '1'   # PLCA
-		T1sLocalNodeId     = '0'
+		T1sLocalNodeId     = '1'
 		T1sNodeCount       = '8'
 		T1sToTimer         = '32'
 		T1sMaxBurstCount   = '0'
