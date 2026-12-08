@@ -458,7 +458,7 @@ play_main(void *arg)
 	struct timespec ts;
 	enum jb_state before;
 	enum jb_get g;
-	uint32_t underruns, rate, xr_start;
+	uint32_t underruns, lost, rate, xr_start;
 	uint16_t id;
 	size_t n;
 	bool cut, end;
@@ -472,6 +472,7 @@ play_main(void *arg)
 	for (;;) {
 		before = jb.state;
 		underruns = jb.c.underruns;
+		lost = jb.c.lost;
 		cut = jb.cut;
 		end = jb.end;
 		id = jb.id;
@@ -523,8 +524,13 @@ play_main(void *arg)
 			pthread_mutex_lock(&mx);
 			continue;
 		default:
+			/*
+			 * A packet missing in its turn comes back as
+			 * JB_GET_PCM, faded to silence, and is counted
+			 * lost: these frames stand in for it.
+			 */
 			levels_add(&lv, out, n, STREAM_CHANNELS, rate,
-			    g == JB_GET_SILENCE);
+			    g == JB_GET_SILENCE || jb.c.lost != lost);
 			pthread_mutex_unlock(&mx);
 			play(out, n, rate);
 			pthread_mutex_lock(&mx);
