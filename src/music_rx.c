@@ -12,10 +12,10 @@
  * io-sock instance and puts it into the buffer. The play thread takes
  * the frames out in order and writes them to the sound card with
  * libasound, which blocks while the card's buffer is full, so the card's
- * clock paces it, and keeps how loud each 20 ms of it is (levels.h). The
- * main thread waits for signals, writes the status file twice a second,
- * and writes the levels file, for the music page's waveform, ten times
- * a second. The network and play threads run above the
+ * clock paces it, and works out the music's spectrum every 20 ms
+ * (levels.h). The main thread waits for signals, writes the status file
+ * twice a second, and writes the levels file, for the music page's
+ * spectrum, 25 times a second. The network and play threads run above the
  * priority of ordinary programs, so the drawing of the touch screen app
  * cannot hold them up.
  *
@@ -48,8 +48,8 @@ Options:
              100).
  -o file     The status file, written again twice a second (default
              /dev/shmem/music-rx). An empty name writes none.
- -w file     The levels file, how loud the last two seconds of music
-             were, written again ten times a second (default
+ -w file     The levels file, with the spectrum of the music, written
+             again 25 times a second (default
              /dev/shmem/music-rx.levels). An empty name writes none.
  -v          Verbose: write every log message to stderr as well as to
              slog2 (slog2info -b music_rx).
@@ -102,7 +102,7 @@ start-up.
 /* How often to try again to open the socket or the sound card. */
 #define RETRY_MS 1000
 /* How often to write the levels file, the status file, and the counts. */
-#define LEVELS_MS  100
+#define LEVELS_MS  40
 #define STATUS_MS  500
 #define SUMMARY_MS 10000
 /* Above ordinary programs (10), below io-sock and io-snd. */
@@ -732,7 +732,7 @@ main(int argc, char *argv[])
 	}
 
 	/*
-	 * Ten times a second: the levels file. Twice a second: the status
+	 * 25 times a second: the levels file. Twice a second: the status
 	 * file, and the stream's load on the bus over that half second.
 	 * Every SUMMARY_MS while a stream runs, a log line with the counts.
 	 */

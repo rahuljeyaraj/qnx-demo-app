@@ -6,9 +6,11 @@
 /*
  * The music page. See ui_music.h.
  *
- * One object across the page draws the wave itself, in its draw event:
- * a bar for each bin, as tall as the bin is loud, above and below a
- * middle line. The page has no text.
+ * One object across the page draws the spectrum itself, in its draw
+ * event: a bar for each band, the lowest at the left, rising from a
+ * baseline, with a cap at the bar's recent peak. A bar jumps up at once
+ * and falls slowly, and its cap stays a moment before it falls too, so
+ * the eye can follow the music. The page has no text.
  *
  * Sizes follow the page, so the layout fits any resolution.
  */
@@ -22,71 +24,94 @@
 #include "ui.h"
 #include "ui_music.h"
 
-/* The wave's size, in percent of the page. */
-#define WAVE_W_PCT 94
-#define WAVE_H_PCT 80
+/* The spectrum's size, in percent of the page. */
+#define SPEC_W_PCT 94
+#define SPEC_H_PCT 80
 /* A bar's width, in percent of the distance between bars. */
-#define BAR_W_PCT 60
-/* The thinnest bar: the middle line, as a share of the wave's height. */
+#define BAR_W_PCT 70
+/* The baseline and a cap, as a share of the spectrum's height. */
 #define LINE_DIV 80
+/* A bar's corners, as a share of its width. */
+#define RADIUS_DIV 5
+/*
+ * How far a bar and a cap fall at each call of ui_music_show(), in
+ * levels (LEVELS_TOP is full height), and for how many calls a cap
+ * stays before it falls. The app calls it every 40 ms, so a bar falls
+ * from the top in 0.8 s, and a cap stays 0.5 s, then falls in 2 s.
+ */
+#define BAR_FALL 5
+#define CAP_FALL 2
+#define CAP_HOLD 12
+/* For how many calls the bars stay red after a lost packet: 0.3 s. */
+#define LOST_HOLD 8
 
-static lv_obj_t *wave;
-static uint8_t bins[LEVELS_N];
-static size_t nbins;
+static lv_obj_t *spec;
+static uint8_t bar[LEVELS_BANDS];
+static uint8_t cap[LEVELS_BANDS];
+static uint8_t cap_hold[LEVELS_BANDS];
 static bool playing;
-static uint32_t seq_shown;
+/* The file's count of lost hops at the last call, once one was read. */
+static bool lost_known;
+static uint32_t lost_seen;
+static unsigned red_left;
+
+/* Draws a box from x1 to x2 and y1 to y2 in color. */
+static void
+box(lv_layer_t *layer, lv_draw_rect_dsc_t *d, uint32_t color, int32_t x1,
+    int32_t x2, int32_t y1, int32_t y2)
+{
+	lv_area_t r;
+
+	d->bg_color = lv_color_hex(color);
+	r.x1 = x1;
+	r.x2 = x2;
+	r.y1 = y1;
+	r.y2 = y2;
+	lv_draw_rect(layer, d, &r);
+}
 
 static void
 draw(lv_event_t *e)
 {
 	lv_draw_rect_dsc_t d;
 	lv_layer_t *layer;
-	lv_area_t a, r;
-	int32_t w, h, mid, pitch, bw, line, half, x;
-	uint8_t v;
+	lv_area_t a;
+	int32_t w, h, base, pitch, bw, line, room, x, top;
+	uint32_t bar_color, cap_color;
 
 	layer = lv_event_get_layer(e);
-	lv_obj_get_coords(wave, &a);
+	lv_obj_get_coords(spec, &a);
 	w = lv_area_get_width(&a);
 	h = lv_area_get_height(&a);
-	mid = a.y1 + h / 2;
 	line = h / LINE_DIV;
 	if (line < 2)
 		line = 2;
+	base = a.y2;
 	lv_draw_rect_dsc_init(&d);
-	d.radius = LV_RADIUS_CIRCLE;
 
-	if (!playing || nbins == 0) {
-		d.bg_color = lv_color_hex(UI_COLOR_SILENT_EDGE);
-		r.x1 = a.x1;
-		r.x2 = a.x2;
-		r.y1 = mid - line / 2;
-		r.y2 = r.y1 + line - 1;
-		lv_draw_rect(layer, &d, &r);
+	if (!playing) {
+		d.radius = LV_RADIUS_CIRCLE;
+		box(layer, &d, UI_COLOR_SILENT_EDGE, a.x1, a.x2,
+		    base - line + 1, base);
 		return;
 	}
-	/* The newest bin at the right edge. */
-	pitch = w / LEVELS_N;
+	pitch = w / LEVELS_BANDS;
 	bw = pitch * BAR_W_PCT / 100;
 	if (bw < 1)
 		bw = 1;
-	for (size_t i = 0; i < nbins; i++) {
-		v = bins[i];
-		x = a.x2 - (int32_t)(nbins - 1 - i) * pitch - bw;
-		if (v == LEVELS_LOST) {
-			d.bg_color = lv_color_hex(UI_COLOR_ALARM);
-			half = h / 2;
-		} else {
-			d.bg_color = lv_color_hex(UI_COLOR_OK);
-			half = (h / 2) * v / LEVELS_TOP;
-		}
-		if (half < line / 2)
-			half = line / 2;
-		r.x1 = x;
-		r.x2 = x + bw - 1;
-		r.y1 = mid - half;
-		r.y2 = mid + half;
-		lv_draw_rect(layer, &d, &r);
+	d.radius = bw / RADIUS_DIV;
+	/* Above a full bar: a gap of one line, the cap, and one line more. */
+	room = h - 4 * line;
+	bar_color = red_left > 0 ? UI_COLOR_ALARM : UI_COLOR_OK;
+	cap_color = red_left > 0 ? UI_COLOR_ALARM : UI_COLOR_TEXT;
+	for (int i = 0; i < LEVELS_BANDS; i++) {
+		x = a.x1 + i * pitch + (pitch - bw) / 2;
+		top = base - line - room * bar[i] / LEVELS_TOP;
+		box(layer, &d, bar_color, x, x + bw - 1, top, base);
+		if (cap[i] == 0)
+			continue;
+		top = base - 3 * line - room * cap[i] / LEVELS_TOP;
+		box(layer, &d, cap_color, x, x + bw - 1, top, top + line - 1);
 	}
 }
 
@@ -98,36 +123,89 @@ ui_music_create(lv_obj_t *page)
 
 	w = lv_obj_get_width(page);
 	h = lv_obj_get_height(page);
-	wave = ui_plain(page);
-	if (wave == NULL)
+	spec = ui_plain(page);
+	if (spec == NULL)
 		return (ENOMEM);
-	lv_obj_set_size(wave, w * WAVE_W_PCT / 100, h * WAVE_H_PCT / 100);
-	lv_obj_center(wave);
-	lv_obj_add_event_cb(wave, draw, LV_EVENT_DRAW_MAIN, NULL);
+	lv_obj_set_size(spec, w * SPEC_W_PCT / 100, h * SPEC_H_PCT / 100);
+	lv_obj_center(spec);
+	lv_obj_add_event_cb(spec, draw, LV_EVENT_DRAW_MAIN, NULL);
 	return (0);
 }
 
 /*
- * Shows the levels in v, or none when v is NULL: music-rx is not
- * running.
+ * Moves each bar and cap one step toward the band's level in level. A
+ * bar goes up at once and down by BAR_FALL. A cap goes up with its bar,
+ * stays CAP_HOLD calls, then goes down by CAP_FALL, never below the bar.
+ * Returns true when a bar or a cap moved.
+ */
+static bool
+step(const uint8_t *level)
+{
+	bool moved = false;
+	uint8_t b, c;
+
+	for (int i = 0; i < LEVELS_BANDS; i++) {
+		b = bar[i] > BAR_FALL ? bar[i] - BAR_FALL : 0;
+		if (level[i] > b)
+			b = level[i];
+		c = cap[i];
+		if (b >= c) {
+			c = b;
+			cap_hold[i] = CAP_HOLD;
+		} else if (cap_hold[i] > 0) {
+			cap_hold[i]--;
+		} else {
+			c = c > CAP_FALL ? c - CAP_FALL : 0;
+			if (c < b)
+				c = b;
+		}
+		if (b != bar[i] || c != cap[i])
+			moved = true;
+		bar[i] = b;
+		cap[i] = c;
+	}
+	return (moved);
+}
+
+/*
+ * Shows the bands in v, or none when v is NULL: music-rx is not running.
+ * Called every 40 ms while the page is shown, also when the file holds
+ * no new hop, so the bars fall smoothly.
  */
 void
 ui_music_show(const struct levels_view *v)
 {
-	bool now_playing;
+	static const uint8_t silent[LEVELS_BANDS];
+	bool moved;
 
-	now_playing = v != NULL && strcmp(v->state, "playing") == 0;
-	if (!now_playing && !playing)
+	if (v == NULL || strcmp(v->state, "playing") != 0) {
+		if (playing) {
+			playing = false;
+			memset(bar, 0, sizeof(bar));
+			memset(cap, 0, sizeof(cap));
+			memset(cap_hold, 0, sizeof(cap_hold));
+			red_left = 0;
+			lv_obj_invalidate(spec);
+		}
+		if (v != NULL) {
+			lost_seen = v->lost;
+			lost_known = true;
+		}
 		return;
-	/* No new bin since the last time: the wave stays. */
-	if (now_playing && playing && v->seq == seq_shown)
-		return;
-	playing = now_playing;
-	seq_shown = now_playing ? v->seq : 0;
-	nbins = 0;
-	if (playing) {
-		nbins = v->n;
-		memcpy(bins, v->v, nbins);
 	}
-	lv_obj_invalidate(wave);
+	moved = !playing;
+	playing = true;
+	/* A hop lost since the last call turns the bars red for a moment. */
+	if (lost_known && v->lost != lost_seen) {
+		red_left = LOST_HOLD;
+		moved = true;
+	} else if (red_left > 0 && --red_left == 0) {
+		moved = true;
+	}
+	lost_seen = v->lost;
+	lost_known = true;
+	if (step(v->n == LEVELS_BANDS ? v->bands : silent))
+		moved = true;
+	if (moved)
+		lv_obj_invalidate(spec);
 }
