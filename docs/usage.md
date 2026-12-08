@@ -365,8 +365,8 @@ qnx-t1s-can-gateway's `docs/usage.md`.
 
 | Node | Interface | Address | PLCA node ID |
 |---|---|---|---|
-| The laptop's EVB-LAN8670-USB | The adapter in the laptop's OS | 192.0.2.2 | 0, the coordinator |
-| The Pi | `lan865x0` in the io-sock instance `/alt` | 192.0.2.1, MAC `02:00:00:00:00:01` | 1 |
+| The laptop's EVB-LAN8670-USB | The adapter in the laptop's OS | 192.0.2.2 | 1 |
+| The Pi | `lan865x0` in the io-sock instance `/alt` | 192.0.2.1, MAC `02:00:00:00:00:01` | 0, the coordinator |
 | The 10BASE-T1S node, with [t1s-node-esp32s3](https://github.com/rahuljeyaraj/t1s-node-esp32s3) | | 192.0.2.10, MAC `02:00:00:00:00:0a` | 2 |
 
 The Pi and the EVB sit at the two ends of the bus, each with its
@@ -375,6 +375,14 @@ the bus through the `SOCK` environment variable, for example
 `SOCK=/alt ifconfig lan865x0`. [demo.md](demo.md) has what the
 presenter types. The PLCA scene turns PLCA off in every node and on
 again ([below](#plca-on-and-off)).
+
+The Pi is the PLCA coordinator. Its MAC-PHY sends the BEACON that
+starts each cycle, and the links of the EVB and the node follow the
+BEACONs. When the io-sock instance `/alt` ends, after a crash or a kill,
+the MAC-PHY keeps its settings and goes on sending BEACONs. So the
+other nodes keep their links until the new instance's driver resets the
+chip at load, which takes about 12 ms. While the MAC-PHY is held in
+reset ([below](#holding-the-mac-phy-in-reset)), no node gets BEACONs.
 
 ## Music over the 10BASE-T1S bus
 
@@ -732,13 +740,14 @@ Without its last word, each command shows the state, for example
 
 The driver reads its PLCA settings only when it loads.
 [tools/plca.sh](../tools/plca.sh) writes `hw.lan865x.plca_id` into
-`lan865x.conf`, 1 for on and 255 for off. Then it has `plms` start the
+`lan865x.conf`, 0 for on and 255 for off. Then it has `plms` start the
 component `t1s_sock` again, which is a new io-sock `/alt` with the
 driver. The component's task `setup`, `t1s-setup.sh`, gives `lan865x0`
 its address and publishes the sink address again. t1s-gateway,
 music-rx and demo-app open their sockets in `/alt` again by themselves.
-The Pi is off the bus for a moment. With PLCA on, the driver's link
-comes up once the coordinator's BEACONs arrive. The script waits for
+The Pi is off the bus for a moment. With PLCA on, the Pi is the
+coordinator, so its link comes up as soon as the driver runs. The
+other nodes' links come back with its BEACONs. The script waits for
 the address and the link, then shows the state. It runs as root.
 
 ### The 10BASE-T1S node
@@ -760,7 +769,7 @@ the values back.
 | Property | `plca` | `csma` |
 |---|---|---|
 | 10BASE-T1S Mode | PLCA | CSMA/CD |
-| 10BASE-T1S Local Node Id | 0 | not changed |
+| 10BASE-T1S Local Node Id | 1 | not changed |
 | 10BASE-T1S Node Count | 8 | not changed |
 | 10BASE-T1S TO Timer | 32 | not changed |
 | 10BASE-T1S Max Burst Count | 0 | not changed |
@@ -771,15 +780,18 @@ the values back.
 Without PLCA there are no BEACONs, and a link that reflects PLCA status
 would stay down. So `csma` makes the link status the user's, and sets
 it up. `-WhatIf` shows what the script would set and changes nothing,
-also without administrator rights.
+also without administrator rights. The EVB is a follower. It does not
+use the node count and the burst settings, which only the coordinator
+uses.
 
 ### The order
 
 A bus where some nodes use PLCA and others CSMA/CD still carries
 frames, but it is neither. [tools/plca-bus.ps1](../tools/plca-bus.ps1)
-keeps that time short. For off, it switches the Pi, the node and then
-the EVB. For on, it switches the EVB first, because the Pi's link with
-PLCA on needs the BEACONs, then the Pi and the node. It asks for the
+keeps that time short. For off, it switches the EVB, the node and then
+the Pi. For on, it switches the Pi first, because it is the coordinator
+and the other nodes' links with PLCA on need its BEACONs. Then it
+switches the EVB and the node. It asks for the
 Pi's password for `sudo`, and types the node's command on its serial
 port, `COM6` by default (`-Port`). Close any serial monitor on that
 port first. The script refuses while `bus-fill.py` runs. Under a heavy
@@ -808,7 +820,10 @@ the link down and logs `lan865x0: UP -> RECOVERY: transfers failed`.
 Every second it reads the chip's version register. Once the chip
 answers again, it resets and configures it as at load, and logs
 `lan865x0: REINIT -> UP: chip configured again`. The io-sock instance
-`/alt` keeps running as the same process, so `plms` does nothing.
+`/alt` keeps running as the same process, so `plms` does nothing. The
+Pi is the PLCA coordinator, so while its chip is held, the EVB and the
+node get no BEACONs either. They come back once the driver has
+configured the chip again.
 t1s-gateway closes the 10BASE-T1S bus when its link goes down and opens
 it again by itself. When the 10BASE-T1S node's frames stop coming, the
 route `lane_to_can` sends its red timeout frame.

@@ -32,7 +32,8 @@ demo. Each scene has one message.
 - Wireshark. On Windows it captures through Npcap, which its installer
   offers to install.
 - The EVB-LAN8670-USB on a USB port, with the address 192.0.2.2/24 and
-  PLCA on, as the coordinator with node ID 0. The bus plan is in
+  PLCA on, as a follower with node ID 1. The Pi is the coordinator. The
+  bus plan is in
   [usage.md](usage.md#the-10base-t1s-bus).
 - Python 3 (`py -3` on Windows) and a clone of this repository, for the
   music sender and the bus filler in `tools/`.
@@ -86,7 +87,8 @@ Do these before each take, the rehearsals too.
    ```powershell
    .\tools\plca-bus.ps1
    ```
-   The EVB shows Mode PLCA, the Pi `PLCA on, node ID 1`, and the node
+   The EVB shows Mode PLCA and node ID 1, the Pi `PLCA on, node ID 0,
+   the coordinator`, and the node
    `plca: on`. If take 1 of the PLCA scene left it off, run
    `.\tools\plca-bus.ps1 on`. If the 10BASE-T1S node does not answer,
    press the reset button of its XIAO ESP32S3 first.
