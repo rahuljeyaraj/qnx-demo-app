@@ -6,7 +6,7 @@
 /*
  * The page of the light on the CAN node. See ui_light.h.
  *
- * A large round button on the left and one huge word on the right, "On"
+ * A large round button on the right and one huge word on the left, "On"
  * or "Off". The button takes its look from the node's report alone: lit
  * in the node's colour when on, grey when off, and dark with a red rim
  * when the node is silent, with no word. The power symbol on the button
@@ -29,8 +29,8 @@
 /* The button: its diameter and centre, in percent of the page. */
 #define BUTTON_H_PCT 80
 #define BUTTON_W_PCT 42
-#define BUTTON_X_PCT 30
-#define WORD_X_PCT   74
+#define BUTTON_X_PCT 70
+#define WORD_X_PCT   26
 /* The button shrinks to this, out of 256, while a finger is on it. */
 #define PRESS_SCALE 236
 #define PRESS_MS    80

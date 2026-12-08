@@ -55,7 +55,7 @@ the layout fits any resolution.
 
 ### CAN
 
-A large round button on the left and one huge word on the right.
+A large round button on the right and one huge word on the left.
 
 | Button | Word | When |
 |---|---|---|
