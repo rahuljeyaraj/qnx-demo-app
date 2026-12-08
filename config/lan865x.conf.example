@@ -26,10 +26,10 @@ hw.lan865x.cs_gpio="-1"
 # The Pi's address on the bus. Every node needs its own.
 hw.lan865x.mac="02:00:00:00:00:01"
 
-# PLCA: the Pi is follower 1. The coordinator, ID 0, is the laptop's
-# EVB-LAN8670-USB; the T1S node is ID 2. The transmit opportunity timer
-# is the same on every node.
-hw.lan865x.plca_id="1"
+# PLCA: the Pi is the coordinator, ID 0, and sets the node count. The
+# laptop's EVB-LAN8670-USB is ID 1 and the T1S node is ID 2. The
+# transmit opportunity timer is the same on every node.
+hw.lan865x.plca_id="0"
 hw.lan865x.plca_count="8"
 hw.lan865x.plca_to="32"
 
