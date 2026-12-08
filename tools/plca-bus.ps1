@@ -8,12 +8,13 @@ Turns PLCA on or off in all three nodes of the 10BASE-T1S bus.
 For the two takes of the PLCA scene in docs/demo.md. It runs the switch
 of each node in an order that keeps the mixed bus short:
 
-  off   the Pi, the 10BASE-T1S node, then the EVB: all CSMA/CD
-  on    the EVB, the Pi, then the 10BASE-T1S node: all PLCA
+  off   the EVB, the 10BASE-T1S node, then the Pi: all CSMA/CD
+  on    the Pi, the EVB, then the 10BASE-T1S node: all PLCA
   (no mode) shows the three
 
-The EVB goes last to CSMA/CD and first to PLCA, because the Pi's link
-with PLCA on needs the coordinator's BEACONs. The Pi's step runs
+The Pi goes last to CSMA/CD and first to PLCA, because it is the
+coordinator. The other nodes' links with PLCA on need its BEACONs. The
+Pi's step runs
 /data/demo/plca.sh with sudo over SSH, so it asks for the Pi's password.
 The node's step types "plca off" or "plca on" on its serial console.
 
@@ -102,17 +103,17 @@ if ($fill.Count -gt 0) {
 }
 
 if ($Mode -eq 'off') {
-	"plca-bus: the Pi"
-	Invoke-Pi 'off'
-	"plca-bus: the 10BASE-T1S node"
-	Send-NodeCommand 'plca off'
 	"plca-bus: the EVB"
 	& $evb csma
+	"plca-bus: the 10BASE-T1S node"
+	Send-NodeCommand 'plca off'
+	"plca-bus: the Pi"
+	Invoke-Pi 'off'
 } else {
-	"plca-bus: the EVB"
-	& $evb plca
 	"plca-bus: the Pi"
 	Invoke-Pi 'on'
+	"plca-bus: the EVB"
+	& $evb plca
 	"plca-bus: the 10BASE-T1S node"
 	Send-NodeCommand 'plca on'
 }
