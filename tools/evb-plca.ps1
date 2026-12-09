@@ -127,9 +127,12 @@ foreach ($k in $want.Keys) {
 if ($PSCmdlet.ShouldProcess($adapter.Name, 'restart the adapter')) {
 	Restart-NetAdapter -Name $adapter.Name
 	# The adapter comes back with its link once the driver has started.
+	# While it restarts, Windows may list no adapter by that name for a
+	# moment, so a failed look counts as not up yet.
 	$until = (Get-Date).AddSeconds(15)
 	while ((Get-Date) -lt $until -and
-		(Get-NetAdapter -Name $adapter.Name).Status -ne 'Up') {
+		(Get-NetAdapter -Name $adapter.Name `
+			-ErrorAction SilentlyContinue).Status -ne 'Up') {
 		Start-Sleep -Milliseconds 200
 	}
 	Show-T1sSettings $adapter.Name
