@@ -86,11 +86,14 @@ The first release.
   against the drift between the two clocks, opens its socket and the
   sound card again when they fail, and logs to slog2. It writes a status
   file, and a levels file with the spectrum of the music, in 32 bands
-  from 50 Hz to 16 kHz, worked out every 20 ms.
+  from 50 Hz to 16 kHz, worked out every 20 ms, and the last second of
+  the music as a waveform of 5 ms columns.
   `tools/music-wav.py` writes test WAV files.
-- A fourth page, "Music", which draws the spectrum of the music from
-  music-rx's levels file (option `-m`), as 32 bars with caps at their
-  recent peaks. The bars turn red for a moment when a packet was lost.
+- A fourth page, "Music", which draws the music from music-rx's levels
+  file (option `-m`) in two views, switched by a tap. The waveform shows
+  the last second, and each lost packet as a red column that scrolls
+  across. The spectrum shows 32 bars with caps at their recent peaks,
+  which turn red for a moment when a packet was lost.
 - The example start script starts io-snd with the ReSpeaker HAT's codec,
   `config/io-snd.conf.example`, in place of the system's io-snd, and
   sets its volume. `plms` runs music-rx as an ordinary user.
