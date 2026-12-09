@@ -48,9 +48,10 @@ IMU_PRIO=21
 # at 104 Hz, so the page's needles move smoothly.
 IMU_WATERMARK=6
 # The HAT's sound card, as aplay -l names it, and its Master Playback
-# Volume: 0 to 127, in 0.5 dB steps from -63.5 dB to 0 dB. 95 is -16 dB.
+# Volume: 0 to 127, in 0.5 dB steps from -63.5 dB to 0 dB. 127 is 0 dB,
+# the level the HAT's speaker was heard at in the demo's room.
 SND_CARD="BCM2711 pcm"
-MUSIC_VOLUME=95
+MUSIC_VOLUME=127
 # The io-sock instances and their interfaces, as plms.conf starts them.
 # t1s-setup.sh has the Pi's address, plms.conf the user t1s-gateway runs
 # as.

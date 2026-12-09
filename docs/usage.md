@@ -422,7 +422,7 @@ the only one. Then it sets the volume and switches on the outputs:
 
 | Control | Value |
 |---|---|
-| Master Playback Volume | `MUSIC_VOLUME` of the script, 95 by default: 0 to 127 in 0.5 dB steps from -63.5 dB, so 95 is -16 dB |
+| Master Playback Volume | `MUSIC_VOLUME` of the script, 127 by default: 0 to 127 in 0.5 dB steps from -63.5 dB, so 127 is 0 dB |
 | Master Playback Switch, Headphone Playback Switch, Speaker Playback Switch | on |
 
 To change the volume while the demo runs:
