@@ -122,7 +122,7 @@ music-rx [-v] [-t prefix] [-p port] [-D device] [-b ms] [-o file]
 ```
 
 By default the app uses `can0` in the io-sock instance `/can`, the
-10BASE-T1S node at 192.0.2.10 through the io-sock instance `/alt`, the
+10BASE-T1S node at 192.0.2.10 through the io-sock instance `/t1s`, the
 gateway's configuration in `/data/demo/gateway.conf`, and the first
 display with a monitor attached. [docs/usage.md](docs/usage.md)
 describes the options, what the Pi must run first, the start script of

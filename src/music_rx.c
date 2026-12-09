@@ -37,7 +37,7 @@
 %C -V
 
 Options:
- -t prefix   The io-sock instance to take the stream in (default /alt).
+ -t prefix   The io-sock instance to take the stream in (default /t1s).
              An empty prefix uses the instance that the SOCK environment
              variable names.
  -p port     The UDP port (default 50020).
@@ -88,7 +88,7 @@ start-up.
 #include "stream.h"
 #include "version.h"
 
-#define DEFAULT_SOCK   "/alt"
+#define DEFAULT_SOCK   "/t1s"
 #define DEFAULT_DEVICE "plughw:CARD=BCM2711 pcm,DEV=0"
 #define DEFAULT_STATUS "/dev/shmem/music-rx"
 #define DEFAULT_LEVELS "/dev/shmem/music-rx.levels"

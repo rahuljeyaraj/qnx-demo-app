@@ -134,11 +134,11 @@ ssh qnxuser@qnxpi.local
 ```
 
 The Pi runs two io-sock instances next to its main network stack. `/can`
-holds the CAN board's interface and `/alt` the 10BASE-T1S board's. The
+holds the CAN board's interface and `/t1s` the 10BASE-T1S board's. The
 `SOCK` environment variable says which one a command uses.
 
 ```sh
-SOCK=/alt ifconfig lan865x0
+SOCK=/t1s ifconfig lan865x0
 ```
 
 ```
@@ -158,13 +158,13 @@ link is up.
 ### Ping the node
 
 ```sh
-SOCK=/alt ping 192.0.2.10
+SOCK=/t1s ping 192.0.2.10
 ```
 
 ping sends a request each second and prints a line for each reply, as
 `64 bytes from 192.0.2.10: icmp_seq=0 ttl=64`, followed by the time.
 Ctrl+C stops it and prints how many replies came.
-`SOCK=/alt ping 192.0.2.2` pings the laptop's EVB the same way.
+`SOCK=/t1s ping 192.0.2.2` pings the laptop's EVB the same way.
 
 ### Wireshark through the EVB
 
@@ -215,7 +215,7 @@ t1s-node-esp32s3).
 
 The touch screen sets the colour of the ring on the 10BASE-T1S node. The
 app sends each colour in a UDP message over the 10BASE-T1S bus, through
-our driver in the io-sock instance `/alt`.
+our driver in the io-sock instance `/t1s`.
 
 1. Tap "Ambient" at the top of the touch screen.
 2. Drag a finger around the colour wheel. The node's ring follows the
@@ -286,7 +286,7 @@ fault, inside the running network stack.
    sudo pidin -P io-sock ar
    ```
    There are three io-sock processes: the Pi's own network, `/can` and
-   `/alt`. Point at the process ID of the one with `prefix=/alt`.
+   `/t1s`. Point at the process ID of the one with `prefix=/t1s`.
 2. Hold the chip in reset for three seconds:
    ```sh
    /data/demo/chip-reset.sh 3
@@ -296,7 +296,7 @@ fault, inside the running network stack.
    node's half fills with red.
 3. When the script lets go, the driver finds the chip again, sets it up
    and brings the link back. The lanes flow again.
-4. List the network stacks again. `/alt` has the same process ID.
+4. List the network stacks again. `/t1s` has the same process ID.
    Nothing was restarted.
 
 Say that the driver noticed the fault, waited for the chip and set it
@@ -321,7 +321,7 @@ it again.
    ```sh
    sudo pidin -P io-sock ar
    ```
-2. Kill the one with `prefix=/alt`, with its process ID from the list:
+2. Kill the one with `prefix=/t1s`, with its process ID from the list:
    ```sh
    sudo kill -9 <process ID>
    ```
@@ -333,7 +333,7 @@ it again.
 4. After three seconds, `plms` starts the stack again. It gets its
    address back, the gateway opens the 10BASE-T1S bus again by itself,
    and the lanes flow again.
-5. List the network stacks again. `/alt` has a new process ID. `/can`
+5. List the network stacks again. `/t1s` has a new process ID. `/can`
    and the Pi's own network kept theirs.
 
 Say that one part of the system crashed, and only that part was gone.
@@ -404,7 +404,7 @@ that our driver sets it up when it loads.
 3. Tap "Gateway" if it is not shown. The lanes flow.
 4. In the Pi's terminal, ping the node:
    ```sh
-   SOCK=/alt ping 192.0.2.10
+   SOCK=/t1s ping 192.0.2.10
    ```
 5. In a second terminal on the laptop, start the large download:
    ```sh

@@ -8,10 +8,10 @@
 # each file comes from.
 #
 #   1. Stops demo-app, plms, t1s-gateway, music-rx, mtouch, every io-snd,
-#      the io-sock instances /alt and /can, and the SPI driver.
+#      the io-sock instances /t1s and /can, and the SPI driver.
 #   2. The SPI driver, with bus 0 device 0 set for the CAN board.
 #   3. plms with plms.conf. It starts the CAN io-sock instance /can, the
-#      10BASE-T1S io-sock instance /alt, t1s-gateway and music-rx, and
+#      10BASE-T1S io-sock instance /t1s, t1s-gateway and music-rx, and
 #      starts each of them again when it ends.
 #   4. io-snd with the ReSpeaker HAT's sound card, in place of the
 #      system's, and its volumes.
@@ -56,7 +56,7 @@ MUSIC_VOLUME=95
 # as.
 CAN_SOCK=/can
 CAN_IF=can0
-T1S_SOCK=/alt
+T1S_SOCK=/t1s
 T1S_IF=lan865x0
 # For the awk conditions below.
 export D CAN_SOCK T1S_SOCK
@@ -121,8 +121,8 @@ fi
 # 3. plms needs the full path of its file, and goes on in the background.
 # After each start of an instance, plms runs can-setup.sh or
 # t1s-setup.sh: the CAN bus's bit timing, the Pi's address on the
-# 10BASE-T1S bus and the access list of /alt's BPF device. It starts
-# t1s-gateway once both instances have started, and music-rx once /alt
+# 10BASE-T1S bus and the access list of /t1s's BPF device. It starts
+# t1s-gateway once both instances have started, and music-rx once /t1s
 # has. The script waits for the gateway, up to 20 s, and logs what plms
 # runs.
 $D/plms -v -s demo $D/plms.conf
