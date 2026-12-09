@@ -436,7 +436,8 @@ gateway_page(void *arg, bool shown)
 	a->gw_shown = shown;
 	gw_lanes_set(&a->lanes, shown, now_ms());
 	log_msg(LOG_INFO, "lanes: LANE_CMD %s",
-	    shown ? "run, again every second while the page is shown" : "stop");
+	    shown ? "run, again every second while the page is shown" :
+		    "stop, again while the lanes still run");
 	if (!shown)
 		return;
 	gw_clear_counts(&a->gw);
@@ -446,12 +447,21 @@ gateway_page(void *arg, bool shown)
 	a->gw_changed = false;
 }
 
-/* A frame of the gateway's feed: a column of a lane, or another frame. */
+/*
+ * A frame of the gateway's feed: a column of a lane, or another frame. A
+ * node's column after a stop says that the node did not take the stop.
+ */
 static void
 gateway_frame(void *arg, uint32_t id, const uint8_t *data, size_t len)
 {
 	struct app *a = arg;
 
+	if ((id == FRAME_LANE_T1S || id == FRAME_LANE_CAN) &&
+	    gw_lanes_column(&a->lanes, data, len, now_ms()))
+		log_msg(LOG_INFO,
+		    "lanes: a node still runs its lanes; LANE_CMD stop again "
+		    "(%u since the page was left)",
+		    a->lanes.again);
 	if (id == FRAME_LANE_T1S &&
 	    gw_lane_column(&a->to_can, data, len, now_ms()))
 		a->gw_changed = true;

@@ -58,11 +58,14 @@
 /*
  * LANE_CMD run goes out at once and again every GW_LANE_REPEAT_MS while
  * the page is shown, so that a node that starts again, after a replug,
- * runs its lanes again. Stop goes out GW_LANE_STOPS times, the same
- * period apart.
+ * runs its lanes again. Stop goes out at once, and the lanes going quiet
+ * is its acknowledgement: a node's own lane column, not the gateway's
+ * substitute, that comes GW_LANE_GRACE_MS or more after the last stop
+ * says that the node did not take it. Then stop goes out again, at most
+ * once every GW_LANE_REPEAT_MS.
  */
 #define GW_LANE_REPEAT_MS 1000
-#define GW_LANE_STOPS	  3
+#define GW_LANE_GRACE_MS  300
 
 /* The cells of a lane on the page, and the nodes' lane step. */
 #define GW_CELLS	16
@@ -118,8 +121,10 @@ struct gw_lane {
 
 struct gw_lanes {
 	bool run;	  /* the command to send */
-	unsigned left;	  /* stops still to send */
-	uint64_t next_ms; /* when the next is due */
+	bool stop_due;	  /* a stop is to go out */
+	unsigned again;	  /* stops sent again since the last set */
+	uint64_t next_ms; /* when the next may go */
+	uint64_t stop_ms; /* when the last stop went */
 };
 
 bool gw_parse(struct gw_table *t, const char *text, size_t len);
@@ -132,6 +137,8 @@ bool gw_lane_column(struct gw_lane *l, const uint8_t *data, size_t len,
 bool gw_lane_tick(struct gw_lane *l, uint64_t now, uint32_t *wait);
 
 void gw_lanes_set(struct gw_lanes *l, bool run, uint64_t now);
+bool gw_lanes_column(struct gw_lanes *l, const uint8_t *data, size_t len,
+    uint64_t now);
 bool gw_lanes_next(struct gw_lanes *l, uint64_t now, uint8_t *cmd,
     uint32_t *wait);
 

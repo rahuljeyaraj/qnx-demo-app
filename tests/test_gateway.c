@@ -539,6 +539,9 @@ test_lane(void)
 static void
 test_lanes(void)
 {
+	/* A node's column, and the gateway's red substitute. */
+	static const uint8_t col[LANE_LEN] = { 0, 1, 0x20, 0x40, 0x60 };
+	static const uint8_t sub[LANE_LEN] = { LANE_SUB, 0, 0xff, 0, 0 };
 	struct gw_lanes l;
 	uint32_t wait;
 	uint8_t cmd;
@@ -561,21 +564,49 @@ test_lanes(void)
 		T_EQ_U32(cmd, LANE_CMD_RUN);
 	}
 
-	/* Stop goes out at once, then twice more, then no more. */
+	/* A node's column while the lanes run asks for nothing. */
+	T_ASSERT(!gw_lanes_column(&l, col, sizeof(col), 11400));
+
+	/* Stop goes out at once, then no more while the lanes are quiet. */
 	gw_lanes_set(&l, false, 11500);
-	for (int i = 0; i < GW_LANE_STOPS; i++) {
-		T_ASSERT(
-		    gw_lanes_next(&l, 11500 + 1000 * (uint64_t)i, &cmd, &wait));
-		T_EQ_U32(cmd, LANE_CMD_STOP);
-	}
+	T_ASSERT(gw_lanes_next(&l, 11500, &cmd, &wait));
+	T_EQ_U32(cmd, LANE_CMD_STOP);
 	T_EQ_U32(wait, UINT32_MAX);
 	T_ASSERT(!gw_lanes_next(&l, 20000, &cmd, &wait));
 	T_EQ_U32(wait, UINT32_MAX);
+	T_EQ_U32(l.again, 0);
 
-	/* Shown again before the stops are done: run at once. */
-	gw_lanes_set(&l, false, 30000);
-	T_ASSERT(gw_lanes_next(&l, 30000, &cmd, &wait));
+	/* A column in flight as the stop went, in the grace: not counted. */
+	T_ASSERT(!gw_lanes_column(&l, col, sizeof(col),
+	    11500 + GW_LANE_GRACE_MS - 1));
+	/* The gateway's substitute, or a short frame: not the node's. */
+	T_ASSERT(!gw_lanes_column(&l, sub, sizeof(sub), 20000));
+	T_ASSERT(!gw_lanes_column(&l, col, LANE_LEN - 1, 20000));
+
+	/* A node's column later: it did not take the stop. Stop again. */
+	T_ASSERT(gw_lanes_column(&l, col, sizeof(col), 20000));
+	T_EQ_U32(l.again, 1);
+	/* More columns before it goes ask for no more. */
+	T_ASSERT(!gw_lanes_column(&l, col, sizeof(col), 20010));
+	T_EQ_U32(l.again, 1);
+	T_ASSERT(gw_lanes_next(&l, 20010, &cmd, &wait));
+	T_EQ_U32(cmd, LANE_CMD_STOP);
+	T_EQ_U32(wait, UINT32_MAX);
+
+	/* Columns go on: stop again, at most once every repeat period. */
+	T_ASSERT(gw_lanes_column(&l, col, sizeof(col), 20400));
+	T_EQ_U32(l.again, 2);
+	T_ASSERT(!gw_lanes_next(&l, 20400, &cmd, &wait));
+	T_EQ_U32(wait, GW_LANE_REPEAT_MS - 390);
+	T_ASSERT(gw_lanes_next(&l, 21010, &cmd, &wait));
+	T_EQ_U32(cmd, LANE_CMD_STOP);
+	/* Then quiet: nothing more. */
+	T_ASSERT(!gw_lanes_next(&l, 30000, &cmd, &wait));
+	T_EQ_U32(wait, UINT32_MAX);
+
+	/* Shown again after a stop: run at once; the count starts afresh. */
 	gw_lanes_set(&l, true, 30100);
+	T_EQ_U32(l.again, 0);
 	T_ASSERT(gw_lanes_next(&l, 30100, &cmd, &wait));
 	T_EQ_U32(cmd, LANE_CMD_RUN);
 }
