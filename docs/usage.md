@@ -762,7 +762,8 @@ the node's serial port, `COM6` by default. Close any serial monitor
 that holds it first.
 
 The sink address resolves only while `/t1s` runs on the Pi. Without
-it, the node refuses almost every datagram, and the script warns.
+it, the node refuses almost every datagram. It does the same on a bus
+that another node fills without PLCA. The script warns in both cases.
 
 ## PLCA on and off
 

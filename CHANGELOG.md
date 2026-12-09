@@ -110,7 +110,8 @@ The first release.
   filler, its console command `fill`, from the laptop. The node then
   sends to the same sink address without pause, a busy node next to
   the laptop's music. The script shows the node's counts of datagrams
-  sent and refused, and warns when it refuses most of them.
+  sent and refused, and warns when it refuses most of them, on a full
+  bus or while the Pi does not answer ARP for the sink address.
 - The presenter's guide for the PLCA scene.
 - The presenter's guide as one script in the order of the demo, from
   the CAN light to the touch glass, with what to say in each scene and

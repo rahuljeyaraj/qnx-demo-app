@@ -95,8 +95,9 @@ function Write-Counts([string[]]$Lines) {
 		}
 	}
 	if ($few) {
-		Write-Warning ("the node refused most datagrams. Is /t1s running " +
-			"on the Pi? It answers ARP for the sink address.")
+		Write-Warning ("the node refused most datagrams. Either the bus " +
+			"is full, or /t1s is not running on the Pi, which answers " +
+			"ARP for the sink address.")
 	}
 }
 
