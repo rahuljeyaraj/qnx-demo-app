@@ -4,7 +4,7 @@
  */
 
 /*
- * The music's spectrum. See levels.h.
+ * The music's spectrum and waveform. See levels.h.
  *
  * Each hop takes the last LEVELS_FFT_N frames through a Hann window and
  * a radix-2 fast Fourier transform of real input. A band's power is the
@@ -155,6 +155,20 @@ close_hop(struct levels *l, uint32_t rate)
 	l->hop_lost = false;
 }
 
+/* Ends the waveform's column being filled: its largest sample, its loss. */
+static void
+close_col(struct levels *l)
+{
+	l->wave[l->wave_pos] = (uint8_t)((l->col_peak * LEVELS_TOP +
+					     (int32_t)FULL_SCALE / 2) /
+	    (int32_t)FULL_SCALE);
+	l->wave_lost[l->wave_pos] = l->col_lost;
+	l->wave_pos = (l->wave_pos + 1) % LEVELS_WAVE_N;
+	l->col_frames = 0;
+	l->col_peak = 0;
+	l->col_lost = false;
+}
+
 /*
  * Takes frames frames of interleaved 16-bit samples, channels to a
  * frame, at rate frames a second, just handed to the sound card. lost
@@ -164,22 +178,33 @@ void
 levels_add(struct levels *l, const int16_t *pcm, size_t frames,
     unsigned channels, uint32_t rate, bool lost)
 {
-	uint32_t per_hop;
-	int32_t sum;
+	uint32_t per_hop, per_col;
+	int32_t sum, x;
 
 	per_hop = rate / (1000 / LEVELS_HOP_MS);
-	if (per_hop == 0 || channels == 0)
+	per_col = rate / (1000 / LEVELS_WAVE_MS);
+	if (per_hop == 0 || per_col == 0 || channels == 0)
 		return;
 	for (size_t f = 0; f < frames; f++) {
 		sum = 0;
-		for (unsigned c = 0; c < channels; c++)
-			sum += pcm[f * channels + c];
+		for (unsigned c = 0; c < channels; c++) {
+			x = pcm[f * channels + c];
+			sum += x;
+			if (x < 0)
+				x = -x;
+			if (x > l->col_peak)
+				l->col_peak = x;
+		}
 		l->ring[l->pos] = (float)(sum / (channels * FULL_SCALE));
 		l->pos = (l->pos + 1) % LEVELS_FFT_N;
-		if (lost)
+		if (lost) {
 			l->hop_lost = true;
+			l->col_lost = true;
+		}
 		if (++l->frames == per_hop)
 			close_hop(l, rate);
+		if (++l->col_frames == per_col)
+			close_col(l);
 	}
 }
 
@@ -193,6 +218,7 @@ levels_format(char *buf, size_t size, const struct levels *l, const char *state,
     uint64_t updated_ms)
 {
 	size_t len;
+	uint32_t j;
 	int k;
 
 	k = snprintf(buf, size,
@@ -205,6 +231,21 @@ levels_format(char *buf, size_t size, const struct levels *l, const char *state,
 	for (uint32_t i = 0; i < LEVELS_BANDS; i++) {
 		k = snprintf(buf + len, size - len, " %u",
 		    (unsigned)l->bands[i]);
+		if (k < 0 || (size_t)k >= size - len)
+			return (0);
+		len += (size_t)k;
+	}
+	k = snprintf(buf + len, size - len, "\nwave");
+	if (k < 0 || (size_t)k >= size - len)
+		return (0);
+	len += (size_t)k;
+	for (uint32_t i = 0; i < LEVELS_WAVE_N; i++) {
+		j = (l->wave_pos + i) % LEVELS_WAVE_N;
+		if (l->wave_lost[j])
+			k = snprintf(buf + len, size - len, " -");
+		else
+			k = snprintf(buf + len, size - len, " %u",
+			    (unsigned)l->wave[j]);
 		if (k < 0 || (size_t)k >= size - len)
 			return (0);
 		len += (size_t)k;
@@ -270,6 +311,25 @@ line(struct levels_view *v, const char *p, size_t n)
 			v->bands[v->n++] = (uint8_t)(x > LEVELS_TOP ?
 				LEVELS_TOP :
 				x);
+			if (p < end && *p == ' ')
+				p++;
+		}
+	} else if (k == 4 && memcmp(sp - k, "wave", k) == 0) {
+		v->wave_n = 0;
+		while (p < end && v->wave_n < LEVELS_WAVE_N) {
+			if (*p == '-') {
+				p++;
+				v->wave[v->wave_n] = 0;
+				v->wave_lost[v->wave_n++] = true;
+			} else {
+				p = number(p, end, &x);
+				if (p == NULL)
+					break;
+				v->wave[v->wave_n] = (uint8_t)(x > LEVELS_TOP ?
+					LEVELS_TOP :
+					x);
+				v->wave_lost[v->wave_n++] = false;
+			}
 			if (p < end && *p == ' ')
 				p++;
 		}
