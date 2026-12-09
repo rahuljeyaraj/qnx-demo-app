@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Holds the 10BASE-T1S MAC-PHY in reset for some seconds, as a hardware
-# fault would, then lets it go. The driver in the io-sock instance /alt
+# fault would, then lets it go. The driver in the io-sock instance /t1s
 # finds the chip gone and brings it back by itself.
 #
 #   chip-reset.sh [seconds]      default 3, at most 60
@@ -17,7 +17,7 @@
 # Needs the group gpio (qnxuser has it) or root. docs/usage.md describes
 # what the driver does meanwhile.
 
-T1S_SOCK=/alt
+T1S_SOCK=/t1s
 GPIO=5
 PIN=/dev/gpio/$GPIO
 SECS=${1:-3}

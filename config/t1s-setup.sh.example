@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
 # SPDX-License-Identifier: Apache-2.0
 #
-# Sets up the 10BASE-T1S io-sock instance /alt after each start: the
+# Sets up the 10BASE-T1S io-sock instance /t1s after each start: the
 # Pi's address on lan865x0, the access list of the instance's BPF
 # device for t1s-gateway's user, and the sink address of the bus filler.
 # Run it as root. The task "setup" of the plms component t1s_sock
@@ -10,7 +10,7 @@
 # docs/usage.md describes the set-up.
 
 # The 10BASE-T1S instance, its interface and the Pi's address.
-T1S_SOCK=/alt
+T1S_SOCK=/t1s
 IF=lan865x0
 ADDR=192.0.2.1/24
 # The user t1s-gateway runs as, as in plms.conf.

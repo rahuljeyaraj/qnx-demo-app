@@ -34,7 +34,7 @@ restore(void)
 
 /*
  * Makes a socket, as socket(domain, type, protocol) does, in the io-sock
- * instance with prefix prefix, such as "/alt". An empty prefix uses the
+ * instance with prefix prefix, such as "/t1s". An empty prefix uses the
  * instance that SOCK named when the process started, or the main one.
  * Returns the descriptor, or -1 with errno set. A prefix whose instance
  * is not running gives EAFNOSUPPORT.

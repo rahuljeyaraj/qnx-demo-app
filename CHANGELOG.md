@@ -64,12 +64,12 @@ The first release.
   only on this page.
 - The gateway in the example set-up. It runs t1s-gateway as an ordinary
   user, after adding that user to the access list of the BPF device of
-  `/alt`. The example configuration of the gateway has the routes of
+  `/t1s`. The example configuration of the gateway has the routes of
   the lanes, with a red timeout frame on each lane.
-- The example start script runs the io-sock instances `/can` and `/alt`
+- The example start script runs the io-sock instances `/can` and `/t1s`
   and t1s-gateway under QNX's `plms`, with the example configuration
   `config/plms.conf.example`. `plms` starts each of them again when it
-  ends, after a crash or a kill. After each start of `/alt`,
+  ends, after a crash or a kill. After each start of `/t1s`,
   `config/t1s-setup.sh.example` gives `lan865x0` its address and sets
   the access list of the BPF device again. The gateway stays running
   and opens the bus again by itself.
@@ -100,7 +100,7 @@ The first release.
   that the Pi publishes in ARP with a MAC address no node has, so every
   MAC-PHY drops them. The example `t1s-setup.sh` publishes it.
   `tools/plca.sh` turns PLCA on or off on the Pi by having `plms` start
-  `/alt` again with a new `plca_id`. `tools/evb-plca.ps1` sets the PLCA
+  `/t1s` again with a new `plca_id`. `tools/evb-plca.ps1` sets the PLCA
   settings of the EVB-LAN8670-USB, and `tools/plca-bus.ps1` switches
   all three nodes in an order that keeps the mixed bus short.
 - The presenter's guide for the PLCA scene.

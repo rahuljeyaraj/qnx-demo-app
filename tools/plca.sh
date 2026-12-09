@@ -11,9 +11,9 @@
 #
 # The driver reads its PLCA settings only when it loads. So the script
 # writes hw.lan865x.plca_id into lan865x.conf and has plms start the
-# component t1s_sock again: a new io-sock /alt with the driver. Its task
+# component t1s_sock again: a new io-sock /t1s with the driver. Its task
 # "setup" (t1s-setup.sh) gives lan865x0 its address again. t1s-gateway,
-# music-rx and demo-app open their sockets in /alt again by themselves.
+# music-rx and demo-app open their sockets in /t1s again by themselves.
 # The bus is gone for the Pi for about two seconds.
 #
 # Run it as root: the file belongs to root, and so does plms.
@@ -21,7 +21,7 @@
 
 D=/data/demo
 CONF=$D/lan865x.conf
-T1S_SOCK=/alt
+T1S_SOCK=/t1s
 IF=lan865x0
 COMPONENT=t1s_sock
 ON_ID=0
@@ -34,15 +34,15 @@ usage() {
 	exit 2
 }
 
-# The process ID of io-sock /alt, or nothing.
-alt_pid() {
+# The process ID of io-sock /t1s, or nothing.
+t1s_pid() {
 	pidin -F "%a %A" | awk -v s="prefix=$T1S_SOCK" \
 	    'index($0, s "," ) || index($0, s " ") { print $1; exit }'
 }
 
 # What the running driver logged at load: "plca id 0 count 8 ...".
 driver_plca() {
-	p=$(alt_pid)
+	p=$(t1s_pid)
 	[ -n "$p" ] || return
 	slog2info 2>/dev/null | grep "io_sock.$p " | grep -o "plca id .*btmr [0-9]*" |
 	    tail -1
@@ -82,7 +82,7 @@ if ! mv $CONF.new $CONF; then
 	exit 1
 fi
 
-old=$(alt_pid)
+old=$(t1s_pid)
 echo "plca: plca_id $ID in $CONF; starting $T1S_SOCK again"
 if ! LD_LIBRARY_PATH=$D $D/plmsctrl restart $COMPONENT >/dev/null; then
 	echo "plca: plmsctrl restart $COMPONENT failed; is plms running?" >&2
@@ -92,7 +92,7 @@ fi
 # The new instance, its interface and its address, up to 15 s.
 i=0
 while [ $i -lt 150 ]; do
-	new=$(alt_pid)
+	new=$(t1s_pid)
 	if [ -n "$new" ] && [ "$new" != "$old" ] &&
 	    ifconfig $IF 2>/dev/null | grep -q "inet 192"; then
 		break

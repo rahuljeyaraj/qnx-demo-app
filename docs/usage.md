@@ -20,7 +20,7 @@ demo-app -V
 | `-d display` | the first display with a monitor attached | The Screen display ID of the display to use |
 | `-i interface` | `can0` | The CAN interface |
 | `-s prefix` | `/can` | The io-sock instance of the CAN interface. An empty prefix (`-s ""`) keeps the `SOCK` environment variable |
-| `-t prefix` | `/alt` | The io-sock instance of the 10BASE-T1S interface. An empty prefix keeps `SOCK`, as for `-s` |
+| `-t prefix` | `/t1s` | The io-sock instance of the 10BASE-T1S interface. An empty prefix keeps `SOCK`, as for `-s` |
 | `-n address` | `192.0.2.10` | The IPv4 address of the 10BASE-T1S node |
 | `-p port` | `50010` | The UDP port of the ring on that node |
 | `-g file` | `/data/demo/gateway.conf` | The configuration file of t1s-gateway, for the page "Gateway" |
@@ -272,7 +272,7 @@ names (`/data/demo` by default), and run it as root.
 The script does seven things, in this order.
 
 1. It stops `demo-app`, `plms`, `t1s-gateway`, `music-rx`, every mtouch,
-   every io-snd, `imu-asm330lhh`, `rht-sht4x`, the io-sock instances `/alt` and `/can`, and the SPI
+   every io-snd, `imu-asm330lhh`, `rht-sht4x`, the io-sock instances `/t1s` and `/can`, and the SPI
    driver, so it can be run again on a running Pi. The users of a bus go
    first, then the bus. `plms` goes before the processes it started, or
    it would start them again.
@@ -308,9 +308,9 @@ starts the module `demo` of `plms.conf`. It has four components.
 | Component | Runs | After each start |
 |---|---|---|
 | `can_sock` | The io-sock instance `/can` with QNX's SocketCAN module and the MCP2518FD driver | `can-setup.sh` sets the bit timing every node on the bus shares and brings `can0` up |
-| `t1s_sock` | The io-sock instance `/alt` with the 10BASE-T1S driver and `lan865x.conf` | `t1s-setup.sh` waits for `lan865x0`, gives it the address 192.0.2.1/24, adds `qnxuser` to the access list of the instance's BPF device, `/alt/dev/bpf`, and publishes the sink address of the bus filler ([below](#filling-the-bus)) |
+| `t1s_sock` | The io-sock instance `/t1s` with the 10BASE-T1S driver and `lan865x.conf` | `t1s-setup.sh` waits for `lan865x0`, gives it the address 192.0.2.1/24, adds `qnxuser` to the access list of the instance's BPF device, `/t1s/dev/bpf`, and publishes the sink address of the bus filler ([below](#filling-the-bus)) |
 | `t1s_gateway` | `t1s-gateway` with `gateway.conf`, as `qnxuser` (uid 1000) | |
-| `music_rx` | `music-rx -t /alt`, as `qnxuser` | |
+| `music_rx` | `music-rx -t /t1s`, as `qnxuser` | |
 
 When a component's process ends without `plms` asking it to, after a
 crash or a kill from a shell, `plms` waits `wait_time`, 3000 ms, and
@@ -318,14 +318,14 @@ starts the component again with its tasks. It does so at most
 `max_tries`, five times, in one run of `plms`. After that the component
 stays in the Fault state.
 
-The gateway sends and takes raw Ethernet frames through `/alt/dev/bpf`.
-io-sock makes that device for root alone each time `/alt` starts, which
+The gateway sends and takes raw Ethernet frames through `/t1s/dev/bpf`.
+io-sock makes that device for root alone each time `/t1s` starts, which
 is why `t1s-setup.sh` sets the access list after each start. The gateway
 needs no root for anything else. It starts once both instances have
 started (`depend`, "stateless"). A new start of an instance does not
 restart the gateway. The gateway closes that bus and opens it again by
 itself once the instance is back. demo-app does the same with its sockets.
-`music-rx` starts once `/alt` has started, and opens its socket again
+`music-rx` starts once `/t1s` has started, and opens its socket again
 by itself in the same way.
 
 io-snd is not a component. It goes into the background by itself once
@@ -366,19 +366,19 @@ qnx-t1s-can-gateway's `docs/usage.md`.
 | Node | Interface | Address | PLCA node ID |
 |---|---|---|---|
 | The laptop's EVB-LAN8670-USB | The adapter in the laptop's OS | 192.0.2.2 | 1 |
-| The Pi | `lan865x0` in the io-sock instance `/alt` | 192.0.2.1, MAC `02:00:00:00:00:01` | 0, the coordinator |
+| The Pi | `lan865x0` in the io-sock instance `/t1s` | 192.0.2.1, MAC `02:00:00:00:00:01` | 0, the coordinator |
 | The 10BASE-T1S node, with [t1s-node-esp32s3](https://github.com/rahuljeyaraj/t1s-node-esp32s3) | | 192.0.2.10, MAC `02:00:00:00:00:0a` | 2 |
 
 The Pi and the EVB sit at the two ends of the bus, each with its
 terminator. The node sits in between, without one. Tools on the Pi reach
 the bus through the `SOCK` environment variable, for example
-`SOCK=/alt ifconfig lan865x0`. [demo.md](demo.md) has what the
+`SOCK=/t1s ifconfig lan865x0`. [demo.md](demo.md) has what the
 presenter types. The PLCA scene turns PLCA off in every node and on
 again ([below](#plca-on-and-off)).
 
 The Pi is the PLCA coordinator. Its MAC-PHY sends the BEACON that
 starts each cycle, and the links of the EVB and the node follow the
-BEACONs. When the io-sock instance `/alt` ends, after a crash or a kill,
+BEACONs. When the io-sock instance `/t1s` ends, after a crash or a kill,
 the MAC-PHY keeps its settings and goes on sending BEACONs. So the
 other nodes keep their links until the new instance's driver resets the
 chip at load, which takes about 12 ms. While the MAC-PHY is held in
@@ -396,7 +396,7 @@ The HAT's headphone jack and its speaker connector both play.
 
 ```
 laptop                    10BASE-T1S              Pi
-music-send.py --UDP 50020--> lan865x0 (/alt) --> music-rx --> io-snd --> HAT
+music-send.py --UDP 50020--> lan865x0 (/t1s) --> music-rx --> io-snd --> HAT
 ```
 
 ### The sound card
@@ -452,7 +452,7 @@ music-rx -V
 
 | Option | Default | Meaning |
 |---|---|---|
-| `-t prefix` | `/alt` | The io-sock instance to take the stream in. An empty prefix keeps `SOCK` |
+| `-t prefix` | `/t1s` | The io-sock instance to take the stream in. An empty prefix keeps `SOCK` |
 | `-p port` | `50020` | The UDP port |
 | `-D device` | `plughw:CARD=BCM2711 pcm,DEV=0` | The ALSA PCM device to play on |
 | `-b ms` | `100` | The music to hold before playing, 20 to 1000 ms |
@@ -461,7 +461,7 @@ music-rx -V
 | `-v` | | Write every log message to stderr as well |
 | `-V` | | Print the version and exit |
 
-`plms` runs it as `qnxuser`. It needs no root. A UDP socket in `/alt`
+`plms` runs it as `qnxuser`. It needs no root. A UDP socket in `/t1s`
 and the sound card are open to every user.
 
 It has three threads. The network thread takes each packet from the
@@ -500,7 +500,7 @@ What it does with the stream:
   stream.
 - A new stream, with a new stream ID or rate, takes over once the old
   one has sent nothing for 250 ms. Before that, its packets are dropped.
-- When the socket fails, for example because `/alt` was started again,
+- When the socket fails, for example because `/t1s` was started again,
   music-rx opens it again every second until it can. When the sound card
   cannot be opened, it tries again every second, and the stream goes on
   in silence meanwhile.
@@ -567,8 +567,8 @@ slog2info -b music_rx
 ```
 
 ```
-music-rx 0.1.0: UDP port 50020 in /alt, plughw:CARD=BCM2711 pcm,DEV=0, 100 ms buffer, status /dev/shmem/music-rx
-net: listening on UDP port 50020 in /alt
+music-rx 0.1.0: UDP port 50020 in /t1s, plughw:CARD=BCM2711 pcm,DEV=0, 100 ms buffer, status /dev/shmem/music-rx
+net: listening on UDP port 50020 in /t1s
 stream af68 from 192.0.2.2: 48000 Hz, 240 frames a packet
 stream af68: playing, 95 ms held
 pcm: plughw:CARD=BCM2711 pcm,DEV=0 open at 48000 Hz, buffer 2304 frames, period 768
@@ -590,7 +590,7 @@ stream af68: 2801 packets, 0 lost, 0 late, 0 dup, 0 underruns, 0 sound card unde
 | `stream ...: the buffer ran empty (... so far); silence until it holds 100 ms again` | An underrun |
 | `pcm: the sound card ran empty (... so far)` | The sound card ran empty: the play thread was held up |
 | `pcm: ...: ...; trying again`, `pcm: open again` | The sound card could not be opened, then could |
-| `net: ...: port 50020: ...; trying again`, `net: recvfrom: ...; opening the socket again` | The socket failed or could not be made, for example while `/alt` starts again |
+| `net: ...: port 50020: ...; trying again`, `net: recvfrom: ...; opening the socket again` | The socket failed or could not be made, for example while `/t1s` starts again |
 | `datagram from ... dropped: not a stream packet (... so far)` | Logged at the first such datagram and then at every hundredth |
 | `packet of another stream from ... dropped while stream ... plays (... so far)` | Logged at the first and then at every hundredth |
 
@@ -708,7 +708,7 @@ for.
 The datagrams go to 192.0.2.99, an address that no node has. The Pi
 answers the laptop's ARP request for it with the MAC address
 `02:00:00:00:00:99`, which no node has either. `t1s-setup.sh` sets this
-up with `arp -s 192.0.2.99 02:00:00:00:00:99 pub only` each time `/alt`
+up with `arp -s 192.0.2.99 02:00:00:00:00:99 pub only` each time `/t1s`
 starts. So the frames fill the bus, and the address filter of every
 MAC-PHY drops them. Neither the Pi's processor nor the node's sees
 them, and the laptop needs no administrator rights. Do not send the
@@ -741,10 +741,10 @@ Without its last word, each command shows the state, for example
 The driver reads its PLCA settings only when it loads.
 [tools/plca.sh](../tools/plca.sh) writes `hw.lan865x.plca_id` into
 `lan865x.conf`, 0 for on and 255 for off. Then it has `plms` start the
-component `t1s_sock` again, which is a new io-sock `/alt` with the
+component `t1s_sock` again, which is a new io-sock `/t1s` with the
 driver. The component's task `setup`, `t1s-setup.sh`, gives `lan865x0`
 its address and publishes the sink address again. t1s-gateway,
-music-rx and demo-app open their sockets in `/alt` again by themselves.
+music-rx and demo-app open their sockets in `/t1s` again by themselves.
 The Pi is off the bus for a moment. With PLCA on, the Pi is the
 coordinator, so its link comes up as soon as the driver runs. The
 other nodes' links come back with its BEACONs. The script waits for
@@ -812,7 +812,7 @@ The board's RESET_N is GPIO 5. The driver makes it an output, driven
 high, through QNX's `rpi_gpio` resource manager when it loads. The
 script drives it through `/dev/gpio/5`, low and then high again, so the
 pin ends as the driver set it up. It does nothing when the driver is not
-loaded in `/alt`. Do not tie RESET_N to ground with a wire instead. The
+loaded in `/t1s`. Do not tie RESET_N to ground with a wire instead. The
 pin is an output driven high, and the wire would short it.
 
 While the chip is held in reset, the driver's transfers fail. It takes
@@ -820,7 +820,7 @@ the link down and logs `lan865x0: UP -> RECOVERY: transfers failed`.
 Every second it reads the chip's version register. Once the chip
 answers again, it resets and configures it as at load, and logs
 `lan865x0: REINIT -> UP: chip configured again`. The io-sock instance
-`/alt` keeps running as the same process, so `plms` does nothing. The
+`/t1s` keeps running as the same process, so `plms` does nothing. The
 Pi is the PLCA coordinator, so while its chip is held, the EVB and the
 node get no BEACONs either. They come back once the driver has
 configured the chip again.
@@ -833,7 +833,7 @@ it starts. Its Raspberry Pi 4 code clears the function of its own
 GPIO 25 in the register of GPIO 0 to 9 (`rpi4_setup_gpio()` in
 `boards/can-mcp25xxfd/platform_rpi4.c` of
 [qnx/socketcan](https://github.com/qnx/socketcan)). `plms` starts `/can`
-and `/alt` at the same time, so after the start script, or after a new
+and `/t1s` at the same time, so after the start script, or after a new
 start of `/can`, GPIO 5 can be an input. The pin's pull-up keeps RESET_N
 high, and 10BASE-T1S works on. `chip-reset.sh` makes the pin an output
 again before it drives it. The driver resets the chip through the same
@@ -852,7 +852,7 @@ slog2info -b demo_app
 ```
 
 ```
-demo-app 0.1.0: can0 in /can, colour ffb400; ring at 192.0.2.10:50010 in /alt
+demo-app 0.1.0: can0 in /can, colour ffb400; ring at 192.0.2.10:50010 in /t1s
 display 1: 1024x600
 can: can0: listening
 ring: the link, ffb400
@@ -877,7 +877,7 @@ lanes: LANE_CMD run, again every second while the page is shown
 | `ring: colour, ...`, `ring: the link, ...` | The ring's view changed, as the node reports it. With `-v` also each new colour |
 | `ring: no RING_STATE for 1500 ms` | The 10BASE-T1S node went silent |
 | `ring: RING_SET not sent: ...`, `ring: RING_GET not sent: ...` | A message did not go out, for example because the instance of `-t` does not run. Logged again only when the cause changes |
-| `udp: /alt: ...; trying again`, `udp: /alt: open again` | The app could not make its socket in the 10BASE-T1S instance, then could again. It tries again with each message it sends |
+| `udp: /t1s: ...; trying again`, `udp: /t1s: open again` | The app could not make its socket in the 10BASE-T1S instance, then could again. It tries again with each message it sends |
 | `ring: bad RING_STATE dropped` | A RING_STATE was too short or had a value the message does not allow |
 | `wheel: drag of ...` | A finger lifted from the wheel or the slider. It says how long the drag took, how many colours the wheel gave, how many RING_SETs went out, how many of them the node answered, and the shortest and longest time to an answer |
 | `gateway: 3 routes from ..., copies on port 17221` | The app read the gateway's routing table at start-up |
@@ -949,12 +949,12 @@ the ordinary user unless they say root.
 
 | Check | Passes when |
 |---|---|
-| `SOCK=/alt ifconfig lan865x0` | It shows `inet 192.0.2.1` and `status: active` |
-| `SOCK=/alt ping -c 20 192.0.2.10`, then the same to `192.0.2.2` | 20 of 20 replies from each |
+| `SOCK=/t1s ifconfig lan865x0` | It shows `inet 192.0.2.1` and `status: active` |
+| `SOCK=/t1s ping -c 20 192.0.2.10`, then the same to `192.0.2.2` | 20 of 20 replies from each |
 | From the laptop, ping 192.0.2.10 and 192.0.2.1 | Every reply arrives |
 | Run `start-demo.sh` again | The log names each process it stopped, and every check above passes again |
-| As root, `SOCK=/alt ping -f -s 1472 192.0.2.10` for a minute, while `can-write` sends a LIGHT_CMD every half second | The ring and the screen follow every command. ping loses no more than the request in flight when it stops. `SOCK=/alt netstat -in` shows no `Ierrs` or `Oerrs` on `lan865x0` |
-| `SOCK=/alt sysctl hw.lan865x.stats` after that | `bus_errors`, `ctrl_hdr_bad`, `ftr_parity` and `resets` are 0. `data_hdr_bad`, `hdre` and `rx_incomplete` can count a few (below) |
+| As root, `SOCK=/t1s ping -f -s 1472 192.0.2.10` for a minute, while `can-write` sends a LIGHT_CMD every half second | The ring and the screen follow every command. ping loses no more than the request in flight when it stops. `SOCK=/t1s netstat -in` shows no `Ierrs` or `Oerrs` on `lan865x0` |
+| `SOCK=/t1s sysctl hw.lan865x.stats` after that | `bus_errors`, `ctrl_hdr_bad`, `ftr_parity` and `resets` are 0. `data_hdr_bad`, `hdre` and `rx_incomplete` can count a few (below) |
 
 The image's SPI driver gives the MAC-PHY no set-up time between chip
 select and the first clock edge (qnx-t1s's `docs/hardware-setup.md`,
@@ -964,15 +964,15 @@ MAC-PHY was receiving at that moment can be lost, and `rx_incomplete`
 counts it.
 
 The checks of a fault run with both nodes on their buses, the page
-"Gateway" shown, and `SOCK=/alt ping 192.0.2.10` running in a second
+"Gateway" shown, and `SOCK=/t1s ping 192.0.2.10` running in a second
 terminal. `sudo pidin -P io-sock ar` lists the io-sock instances with
 their process IDs.
 
 | Check | Passes when |
 |---|---|
-| `/data/demo/chip-reset.sh 3` | The driver logs `UP -> RECOVERY: transfers failed`, and after the reset `REINIT -> UP: chip configured again`. `/alt` has the same process ID as before. The replies stop and come back. The CAN node's half fills with red, then the lanes flow again |
+| `/data/demo/chip-reset.sh 3` | The driver logs `UP -> RECOVERY: transfers failed`, and after the reset `REINIT -> UP: chip configured again`. `/t1s` has the same process ID as before. The replies stop and come back. The CAN node's half fills with red, then the lanes flow again |
 | The same with 1 and 10 seconds, and after a new start of `/can` | The same |
-| As root, `kill -9` the process of `/alt` | `slog2info -b plms` has `Component t1s_sock stopped, stop reason = FAIL`, then `Starting component t1s_sock` and `Component t1s_sock started`. `/alt` has a new process ID, `/can` and t1s-gateway keep theirs. `getfacl /alt/dev/bpf` lists `qnxuser`. The gateway logs `t1s: down -> up`. The red fill, then the lanes, as above |
+| As root, `kill -9` the process of `/t1s` | `slog2info -b plms` has `Component t1s_sock stopped, stop reason = FAIL`, then `Starting component t1s_sock` and `Component t1s_sock started`. `/t1s` has a new process ID, `/can` and t1s-gateway keep theirs. `getfacl /t1s/dev/bpf` lists `qnxuser`. The gateway logs `t1s: down -> up`. The red fill, then the lanes, as above |
 | Six such kills in one run of `plms` | After the sixth, `current state = FAULT`, and `plmsctrl listall` shows `t1s_sock` in the Fault state. `plmsctrl start t1s_sock` brings it back |
 | As root, `kill -9` the process of `/can` | `plms` starts `/can` again and runs `can-setup.sh`. `SOCK=/can ifconfig can0` shows `UP,RUNNING`. The app and the gateway open `can0` again by themselves |
 
@@ -994,9 +994,9 @@ py -3 tools/music-wav.py -k tone -r 44100 tone44.wav
 | The same with `tone44.wav` | The same at 44100 Hz |
 | Tap the tab "Music" while a stream plays | Green bars move in from the right. `cat /dev/shmem/music-rx` shows `state playing`, `kbit_s` about 1660, and counts that go up |
 | Stop the sender with Ctrl+C | Within a second the bars give way to a flat grey line |
-| `py -3 tools/music-send.py --loop track.wav` for 10 minutes, with the page "Gateway" shown | No underruns. A few lost packets at most, each one counted in `rx_fcs_err` or `rx_incomplete` of `SOCK=/alt sysctl hw.lan865x.stats`. The lanes keep their 125 ms and the pings their replies |
+| `py -3 tools/music-send.py --loop track.wav` for 10 minutes, with the page "Gateway" shown | No underruns. A few lost packets at most, each one counted in `rx_fcs_err` or `rx_incomplete` of `SOCK=/t1s sysctl hw.lan865x.stats`. The lanes keep their 125 ms and the pings their replies |
 | `/data/demo/chip-reset.sh 3` while a stream plays | The music stops. The log has `no packet for 2000 ms; stopped`, then `back after a gap, ... packets lost`. The music comes back |
-| As root, `kill -9` the process of `/alt` while a stream plays | The log has `net: recvfrom: ...; opening the socket again`, then `net: listening on UDP port 50020 in /alt`. The music comes back |
+| As root, `kill -9` the process of `/t1s` while a stream plays | The log has `net: recvfrom: ...; opening the socket again`, then `net: listening on UDP port 50020 in /t1s`. The music comes back |
 | `kill -HUP` music-rx's process | The log has its counts since it started |
 
 The checks of the sensors need the IMU and the SHT4x on the Pi's I2C

@@ -46,7 +46,7 @@ Options:
  -i interface The CAN interface (default can0).
  -s prefix    The io-sock instance of the CAN interface (default /can).
  -t prefix    The io-sock instance of the 10BASE-T1S interface (default
-              /alt).
+              /t1s).
               For -s and -t, an empty prefix uses the instance that the
               SOCK environment variable names.
  -n address   The IPv4 address of the 10BASE-T1S node (default
@@ -172,7 +172,7 @@ start-up.
 #define DEFAULT_RGB	 0xffb400
 #define DEFAULT_IF	 "can0"
 #define DEFAULT_SOCK	 "/can"
-#define DEFAULT_T1S_SOCK "/alt"
+#define DEFAULT_T1S_SOCK "/t1s"
 #define DEFAULT_NODE	 "192.0.2.10"
 #define DEFAULT_GW_CONF	 "/data/demo/gateway.conf"
 #define DEFAULT_MUSIC	 "/dev/shmem/music-rx.levels"
