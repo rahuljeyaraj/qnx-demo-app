@@ -13,7 +13,9 @@
  * at the right, as a column for each 5 ms, as tall above and below the
  * middle as the loudest sample in it, on a fixed scale. A column with
  * silence in place of a lost packet is red from top to bottom, so each
- * loss stays in view while it scrolls across.
+ * loss stays in view while it scrolls across. When the stream's buffer
+ * runs empty, the waveform keeps running, red, until the music comes
+ * back or the stream stops.
  *
  * The spectrum: a bar for each band, the lowest at the left, rising
  * from a baseline, with a cap at the bar's recent peak. A bar jumps up
@@ -256,6 +258,21 @@ take_wave(const struct levels_view *v)
 }
 
 /*
+ * True when v has music to show: a stream plays, or, after a gap, fills
+ * its buffer again. music-rx then plays silence and marks each column
+ * lost, so the waveform runs on in red. A new stream is shown once it
+ * plays.
+ */
+static bool
+shows_music(const struct levels_view *v)
+{
+	if (v == NULL)
+		return (false);
+	return (strcmp(v->state, "playing") == 0 ||
+	    (playing && strcmp(v->state, "filling") == 0));
+}
+
+/*
  * Shows the music in v, or none when v is NULL: music-rx is not running.
  * Called every 40 ms while the page is shown, also when the file holds
  * no new hop, so the bars fall smoothly. Both views follow the music, so
@@ -267,7 +284,7 @@ ui_music_show(const struct levels_view *v)
 	static const uint8_t silent[LEVELS_BANDS];
 	bool moved, wave_moved;
 
-	if (v == NULL || strcmp(v->state, "playing") != 0) {
+	if (!shows_music(v)) {
 		if (playing) {
 			playing = false;
 			memset(bar, 0, sizeof(bar));
