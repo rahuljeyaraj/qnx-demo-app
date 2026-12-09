@@ -133,6 +133,9 @@ Log in to the Pi.
 ssh qnxuser@qnxpi.local
 ```
 
+Windows' own ssh needs `-o MACs=hmac-sha2-256` here. Without it, the
+login ends with "Corrupted MAC on input".
+
 The Pi runs two io-sock instances next to its main network stack. `/can`
 holds the CAN board's interface and `/alt` the 10BASE-T1S board's. The
 `SOCK` environment variable says which one a command uses.

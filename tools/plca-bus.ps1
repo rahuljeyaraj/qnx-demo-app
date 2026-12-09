@@ -76,8 +76,12 @@ function Send-NodeCommand([string]$Line) {
 	$lines | ForEach-Object { "node: $_" }
 }
 
+# Windows' own ssh (OpenSSH for Windows 9.5) fails with the Pi when it
+# picks the MAC umac-128-etm, with "Corrupted MAC on input". So the MAC
+# is HMAC-SHA2-256, which both sides offer.
 function Invoke-Pi([string]$Arg) {
-	ssh -t $Pi "sudo /data/demo/plca.sh $Arg"
+	ssh -t -o MACs=hmac-sha2-256-etm@openssh.com,hmac-sha2-256 $Pi `
+		"sudo /data/demo/plca.sh $Arg"
 	if ($LASTEXITCODE -ne 0) {
 		throw "the Pi's plca.sh $Arg failed"
 	}
