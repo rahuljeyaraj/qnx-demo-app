@@ -490,8 +490,27 @@ void
 gw_lanes_set(struct gw_lanes *l, bool run, uint64_t now)
 {
 	l->run = run;
-	l->left = run ? 0 : GW_LANE_STOPS;
+	l->stop_due = !run;
+	l->again = 0;
 	l->next_ms = now;
+}
+
+/*
+ * A copy of a lane column, LANE_T1S or LANE_CAN, len bytes at data, came
+ * at time now. Returns true when it shows that a node still runs its
+ * lanes after a stop, so that stop is due again.
+ */
+bool
+gw_lanes_column(struct gw_lanes *l, const uint8_t *data, size_t len,
+    uint64_t now)
+{
+	if (l->run || l->stop_due || len < LANE_LEN ||
+	    (data[LANE_FLAGS] & LANE_SUB) != 0 ||
+	    now < l->stop_ms + GW_LANE_GRACE_MS)
+		return (false);
+	l->stop_due = true;
+	l->again++;
+	return (true);
 }
 
 /*
@@ -502,7 +521,7 @@ gw_lanes_set(struct gw_lanes *l, bool run, uint64_t now)
 bool
 gw_lanes_next(struct gw_lanes *l, uint64_t now, uint8_t *cmd, uint32_t *wait)
 {
-	if (!l->run && l->left == 0) {
+	if (!l->run && !l->stop_due) {
 		*wait = UINT32_MAX;
 		return (false);
 	}
@@ -511,9 +530,11 @@ gw_lanes_next(struct gw_lanes *l, uint64_t now, uint8_t *cmd, uint32_t *wait)
 		return (false);
 	}
 	cmd[0] = l->run ? LANE_CMD_RUN : LANE_CMD_STOP;
-	if (!l->run)
-		l->left--;
+	if (!l->run) {
+		l->stop_due = false;
+		l->stop_ms = now;
+	}
 	l->next_ms = now + GW_LANE_REPEAT_MS;
-	*wait = !l->run && l->left == 0 ? UINT32_MAX : GW_LANE_REPEAT_MS;
+	*wait = l->run ? GW_LANE_REPEAT_MS : UINT32_MAX;
 	return (true);
 }

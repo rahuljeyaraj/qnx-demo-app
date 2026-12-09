@@ -151,9 +151,14 @@ then every second. The CAN node takes it from the bus, and the route
 `lane_cmd` passes it on to the 10BASE-T1S node. Because it repeats, a
 node that started again, after a replug, runs its lanes again within a
 second. When another page is shown, the app sends LANE_CMD stop (byte 0
-is 0) three times, a second apart. It sends the same stops when it
-starts, since it starts on another page. Both nodes take a repeated
-command without a change. `docs/frames.md` of
+is 0) once, and then watches the gateway's copies of the lanes. The
+lanes going quiet is the stop's acknowledgement. When a node's own lane
+column, not the gateway's red substitute, still comes 0.3 s or more
+after the stop, the node did not take it, so the app sends stop again,
+at most once a second, until the lanes are quiet. On a full bus without
+PLCA a stop can be lost. The app logs each stop it sends again. It sends
+the same stop when it starts, since it starts on another page. Both
+nodes take a repeated command without a change. `docs/frames.md` of
 [can-node-rp2350](https://github.com/rahuljeyaraj/can-node-rp2350)
 describes LANE_CMD and the lanes.
 
@@ -898,7 +903,8 @@ lanes: LANE_CMD run, again every second while the page is shown
 | `gateway: ...: ...` | It could not, and why. The Pi's frame on the page is red |
 | `feed: taking the gateway's copies on 127.0.0.1:17221` | The socket for the copies is open |
 | `feed: 127.0.0.1:17221: ...; trying again` | It could not open that socket. It tries again every second and logs again only when the cause changes |
-| `lanes: LANE_CMD run, ...`, `lanes: LANE_CMD stop` | The page "Gateway" was shown or left |
+| `lanes: LANE_CMD run, ...`, `lanes: LANE_CMD stop, ...` | The page "Gateway" was shown or left |
+| `lanes: a node still runs its lanes; LANE_CMD stop again (N since the page was left)` | A node's lane column came after a stop, so the stop was lost. The app sends it again |
 | `lanes: LANE_CMD not sent: ...` | A LANE_CMD did not go out. Logged again only when the cause changes |
 | `imu: readers of /dev/imu0 at priorities 20 and 10, runmask 0x8; busy job on runmask 0xe` | The page "IMU" started its readers, on the last core. The busy job will run on the other cores but the first |
 | `imu-high: ...: ...; trying again`, `imu-low: ...` | A reader could not open the IMU driver's path. It tries again every second and logs again only when the cause changes |
@@ -955,7 +961,7 @@ node's `s` does the same on its USB serial port.
 | After some minutes, `lanes` on the 10BASE-T1S node and `s` on the CAN node | `lost 0` on both. The counts of LANE_T1S and LANE_CAN each node sent and took agree |
 | On the 10BASE-T1S node's console, `stop` | Within about half a second, the CAN node's half of the picture fills with red, one column per lane step. On the page, "T1S" turns red, and the top row fills with red from the Pi while its left half goes dark |
 | Then `start` | Within a second of the link coming up the node's columns cross again and push the red out |
-| Tap the tab "CAN" | The log has `lanes: LANE_CMD stop`. Both grids go dark. Half a second later the gateway sends the timeout frame of each lane once. Each node counts it under "while stopped" |
+| Tap the tab "CAN" | The log has `lanes: LANE_CMD stop, ...`. Both grids go dark. Half a second later the gateway sends the timeout frame of each lane once. Each node counts it under "while stopped" |
 | `kill -HUP` the gateway's process | Its log (`slog2info -b t1s_gateway`) has the counters of each bus and route since the last start or SIGHUP, with `self 0`. So the gateway did not take its own frames back. It then reads its file again and starts the counters afresh |
 
 The checks of the 10BASE-T1S bus, with the three nodes on it, run as
