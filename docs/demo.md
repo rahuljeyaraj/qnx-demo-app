@@ -412,16 +412,18 @@ that our driver sets it up when it loads.
    ```
    The node streams its track to the Pi, again and again, and the
    speaker plays it.
-3. Tap "Music" if it is not shown. The green bars move with the music.
+3. Tap "Music" if it is not shown. The music's green waveform runs
+   across the page.
 4. In a terminal on the laptop, start the large download:
    ```sh
    py -3 tools/bus-fill.py --rate 9000
    ```
    It prints how much of the bus it fills. With the node's music, the
    bus is full.
-5. Watch the bars and listen to the music. Without PLCA the music
-   sticks and breaks up, but the tune can still be heard. The bars turn
-   red for each packet of music that did not arrive.
+5. Watch the waveform and listen to the music. Without PLCA the music
+   sticks and breaks up, but the tune can still be heard. A red column
+   scrolls across the waveform for each packet of music that did not
+   arrive.
 6. Stop the download with Ctrl+C, then the music:
    ```powershell
    .\tools\t1s-node.ps1 music off
@@ -444,7 +446,7 @@ PLCA as it was last set.
    Pi's password, and ends with `PLCA is on in every node`.
 2. Do steps 2 to 6 of take 1 again.
 
-With PLCA, the music plays cleanly and the bars stay green, with the
+With PLCA, the music plays cleanly and the waveform stays green, with the
 same download on the bus.
 
 Say that without PLCA a node sends when it finds the bus quiet. When two
