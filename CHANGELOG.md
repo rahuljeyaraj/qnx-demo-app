@@ -60,8 +60,8 @@ The first release.
   configuration file (option `-g`). A lane whose sender went quiet fills
   with the gateway's red timeout frames from the middle, where the Pi
   sits. While the page is shown, the app sends LANE_CMD run on CAN every
-  second, and stop when the page goes, so the lanes of the two nodes run
-  only on this page.
+  second, and stop when the page goes, again until the lanes go quiet,
+  so the lanes of the two nodes run only on this page.
 - The gateway in the example set-up. It runs t1s-gateway as an ordinary
   user, after adding that user to the access list of the BPF device of
   `/t1s`. The example configuration of the gateway has the routes of
