@@ -58,9 +58,9 @@
 #define LEVELS_TOP	100
 #define LEVELS_FLOOR_DB (-70)
 #define LEVELS_CEIL_DB	(-10)
-/* The waveform: 2 s in columns of 5 ms, about one packet each. */
+/* The waveform: 1 s in columns of 5 ms, about one packet each. */
 #define LEVELS_WAVE_MS 5
-#define LEVELS_WAVE_N  400
+#define LEVELS_WAVE_N  200
 /*
  * The longest text levels_format() writes, with its NUL: a state of
  * LEVELS_WORD - 1 characters, the largest numbers, and every band and
