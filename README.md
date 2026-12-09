@@ -64,9 +64,10 @@ the SHT4x driver of [qnx-sht4x](https://github.com/rahuljeyaraj/qnx-sht4x),
 as huge numbers in coloured rings.
 
 For a scene on PLCA, the laptop loads the 10BASE-T1S bus like a large
-download with `tools/bus-fill.py`, or has the 10BASE-T1S node fill it
-with `tools/node-fill.ps1`. `tools/plca-bus.ps1` turns PLCA off and on
-again in all three nodes of the bus.
+download with `tools/bus-fill.py`, while the 10BASE-T1S node streams
+music from its flash, started by `tools/t1s-node.ps1`. The same script
+can have the node fill the bus instead. `tools/plca-bus.ps1` turns PLCA
+off and on again in all three nodes of the bus.
 
 The app draws with [LVGL](https://github.com/lvgl/lvgl) (MIT) into a QNX
 Screen window. LVGL is a git submodule. Touches come from QNX's mtouch
