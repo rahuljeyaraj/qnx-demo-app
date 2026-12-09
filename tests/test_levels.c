@@ -4,9 +4,10 @@
  */
 
 /*
- * Host tests of the music page's spectrum: cutting the music into hops,
- * the bands of a sine and of silence, counting lost hops, writing the
- * levels file and reading it back.
+ * Host tests of the music page's spectrum and waveform: cutting the
+ * music into hops and columns, the bands of a sine and of silence,
+ * counting lost hops, marking lost columns, writing the levels file and
+ * reading it back.
  */
 
 #include <math.h>
@@ -20,6 +21,8 @@
 #define RATE 48000
 /* Frames in one hop at RATE. */
 #define PER_HOP (RATE / (1000 / LEVELS_HOP_MS))
+/* Frames in one column of the waveform at RATE. */
+#define PER_COL (RATE / (1000 / LEVELS_WAVE_MS))
 /* Hops that fill the transform's window: 3 * 960 > 2048. */
 #define FILL_HOPS 3
 #define PI	  3.14159265358979323846
@@ -203,6 +206,54 @@ test_hops(void)
 }
 
 static void
+test_wave(void)
+{
+	int16_t pcm[PER_COL * 2];
+	struct levels l;
+	uint32_t newest;
+
+	levels_init(&l);
+	memset(pcm, 0, sizeof(pcm));
+
+	/* A column closes after its last frame, across calls. */
+	pcm[2 * 10] = 16384;	  /* left, half of full scale */
+	pcm[2 * 20 + 1] = -32768; /* right, full scale, below zero */
+	levels_add(&l, pcm, PER_COL - 1, 2, RATE, false);
+	T_EQ_U32(l.wave_pos, 0);
+	levels_add(&l, pcm + 2 * (PER_COL - 1), 1, 2, RATE, false);
+	T_EQ_U32(l.wave_pos, 1);
+	/* The largest sample of either channel, either sign. */
+	T_EQ_U32(l.wave[0], LEVELS_TOP);
+	T_EQ_U32(l.wave_lost[0], false);
+
+	/* Half of full scale is half the top; silence is 0. */
+	memset(pcm, 0, sizeof(pcm));
+	pcm[0] = 16384;
+	levels_add(&l, pcm, PER_COL, 2, RATE, false);
+	T_EQ_U32(l.wave[1], LEVELS_TOP / 2);
+	pcm[0] = 0;
+	levels_add(&l, pcm, PER_COL, 2, RATE, false);
+	T_EQ_U32(l.wave[2], 0);
+
+	/* One lost frame makes the column lost, and the next is afresh. */
+	levels_add(&l, pcm, PER_COL - 1, 2, RATE, false);
+	levels_add(&l, pcm, 1, 2, RATE, true);
+	T_EQ_U32(l.wave_lost[3], true);
+	levels_add(&l, pcm, PER_COL, 2, RATE, false);
+	T_EQ_U32(l.wave_lost[4], false);
+	T_EQ_U32(l.wave_pos, 5);
+
+	/* The columns go round: after LEVELS_WAVE_N more, back at 5. */
+	for (int i = 0; i < LEVELS_WAVE_N - 1; i++)
+		levels_add(&l, pcm, PER_COL, 2, RATE, false);
+	levels_add(&l, pcm, PER_COL, 2, RATE, true);
+	T_EQ_U32(l.wave_pos, 5);
+	newest = (l.wave_pos + LEVELS_WAVE_N - 1) % LEVELS_WAVE_N;
+	T_EQ_U32(l.wave_lost[newest], true);
+	T_EQ_U32(l.wave_lost[3], false);
+}
+
+static void
 test_format(void)
 {
 	char buf[LEVELS_TEXT_MAX], want[LEVELS_TEXT_MAX];
@@ -214,6 +265,9 @@ test_format(void)
 	    "state stopped\nupdated_ms 5\nseq 0\nlost 0\nbands");
 	for (int b = 0; b < LEVELS_BANDS; b++)
 		n += (size_t)snprintf(want + n, sizeof(want) - n, " 0");
+	n += (size_t)snprintf(want + n, sizeof(want) - n, "\nwave");
+	for (int c = 0; c < LEVELS_WAVE_N; c++)
+		n += (size_t)snprintf(want + n, sizeof(want) - n, " 0");
 	snprintf(want + n, sizeof(want) - n, "\n");
 	len = levels_format(buf, sizeof(buf), &l, "stopped", 5);
 	T_ASSERT(strcmp(buf, want) == 0);
@@ -223,12 +277,18 @@ test_format(void)
 	l.lost = 2;
 	l.bands[0] = 12;
 	l.bands[LEVELS_BANDS - 1] = LEVELS_TOP;
+	/* The oldest column is wave[wave_pos]; the newest is written last. */
+	l.wave_pos = 3;
+	l.wave[3] = 40;
+	l.wave_lost[4] = true;
+	l.wave[2] = LEVELS_TOP;
 	len = levels_format(buf, sizeof(buf), &l, "playing", 1234567);
 	T_ASSERT(strncmp(buf,
 		     "state playing\nupdated_ms 1234567\nseq 7\nlost 2\n"
 		     "bands 12 0 ",
 		     strlen("state playing\nupdated_ms 1234567\nseq 7\nlost 2\n"
 			    "bands 12 0 ")) == 0);
+	T_ASSERT(strstr(buf, " 100\nwave 40 - 0 ") != NULL);
 	T_ASSERT(len > 5 && strcmp(buf + len - 5, " 100\n") == 0);
 	T_EQ_U32(len, strlen(buf));
 
@@ -238,6 +298,8 @@ test_format(void)
 
 	/* The longest text fits. */
 	memset(l.bands, LEVELS_TOP, sizeof(l.bands));
+	memset(l.wave, LEVELS_TOP, sizeof(l.wave));
+	memset(l.wave_lost, 0, sizeof(l.wave_lost));
 	l.seq = UINT32_MAX;
 	l.lost = UINT32_MAX;
 	T_ASSERT(levels_format(buf, sizeof(buf), &l, "abcdefghijklmnopqrstuvw",
@@ -252,7 +314,8 @@ test_parse(void)
 				   "other 1 2 3\n"
 				   "seq 373\n"
 				   "lost 4\n"
-				   "bands 0 12 100 101 999";
+				   "bands 0 12 100 101 999\n"
+				   "wave 5 - 250 0";
 	static struct levels l;
 	char buf[LEVELS_TEXT_MAX];
 	char long_text[64 + LEVELS_BANDS * 4 + 16];
@@ -273,6 +336,14 @@ test_parse(void)
 		T_EQ_U32(v.bands[3], LEVELS_TOP);
 		T_EQ_U32(v.bands[4], LEVELS_TOP);
 	}
+	if (T_EQ_U32(v.wave_n, 4)) {
+		T_EQ_U32(v.wave[0], 5);
+		T_EQ_U32(v.wave_lost[0], false);
+		T_EQ_U32(v.wave[1], 0);
+		T_EQ_U32(v.wave_lost[1], true);
+		T_EQ_U32(v.wave[2], LEVELS_TOP);
+		T_EQ_U32(v.wave_lost[3], false);
+	}
 
 	/* Missing keys read as 0 or "". */
 	levels_parse("seq 9\n", 6, &v);
@@ -281,6 +352,7 @@ test_parse(void)
 	T_EQ_U32((uint32_t)v.updated_ms, 0);
 	T_EQ_U32(v.lost, 0);
 	T_EQ_U32(v.n, 0);
+	T_EQ_U32(v.wave_n, 0);
 	levels_parse("", 0, &v);
 	T_EQ_U32(v.seq, 0);
 
@@ -310,6 +382,18 @@ test_parse(void)
 	T_EQ_U32((uint32_t)v.updated_ms, 99);
 	if (T_EQ_U32(v.n, LEVELS_BANDS))
 		T_ASSERT(memcmp(v.bands, l.bands, LEVELS_BANDS) == 0);
+	if (T_EQ_U32(v.wave_n, LEVELS_WAVE_N)) {
+		for (uint32_t i = 0; i < LEVELS_WAVE_N; i++) {
+			uint32_t j = (l.wave_pos + i) % LEVELS_WAVE_N;
+
+			T_EQ_U32(v.wave_lost[i], l.wave_lost[j]);
+			if (!l.wave_lost[j])
+				T_EQ_U32(v.wave[i], l.wave[j]);
+		}
+		/* The sine at half of full scale, then the lost hop. */
+		T_EQ_U32(v.wave[LEVELS_WAVE_N - 5], LEVELS_TOP / 2);
+		T_EQ_U32(v.wave_lost[LEVELS_WAVE_N - 1], true);
+	}
 }
 
 static const struct t_case cases[] = {
@@ -317,6 +401,7 @@ static const struct t_case cases[] = {
 	T_CASE(test_edges),
 	T_CASE(test_sine),
 	T_CASE(test_hops),
+	T_CASE(test_wave),
 	T_CASE(test_format),
 	T_CASE(test_parse),
 };

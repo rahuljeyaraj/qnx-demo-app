@@ -6,11 +6,22 @@
 /*
  * The music page. See ui_music.h.
  *
- * One object across the page draws the spectrum itself, in its draw
- * event: a bar for each band, the lowest at the left, rising from a
- * baseline, with a cap at the bar's recent peak. A bar jumps up at once
- * and falls slowly, and its cap stays a moment before it falls too, so
- * the eye can follow the music. The page has no text.
+ * One object across the page draws the music itself, in its draw event,
+ * in one of two views. A tap on the page switches between them.
+ *
+ * The waveform, shown first: the last two seconds of the music, the
+ * newest at the right, as a column for each 5 ms, as tall above and
+ * below the middle as the loudest sample in it. A column with silence in
+ * place of a lost packet is red from top to bottom, so each loss stays
+ * in view while it scrolls across.
+ *
+ * The spectrum: a bar for each band, the lowest at the left, rising
+ * from a baseline, with a cap at the bar's recent peak. A bar jumps up
+ * at once and falls slowly, and its cap stays a moment before it falls
+ * too, so the eye can follow the music. The bars turn red for a moment
+ * after a lost packet.
+ *
+ * The page has no text.
  *
  * Sizes follow the page, so the layout fits any resolution.
  */
@@ -45,7 +56,12 @@
 /* For how many calls the bars stay red after a lost packet: 0.3 s. */
 #define LOST_HOLD 8
 
+enum view { VIEW_WAVE, VIEW_BANDS };
+
 static lv_obj_t *spec;
+static enum view view = VIEW_WAVE;
+static uint8_t wave[LEVELS_WAVE_N];
+static bool wave_lost[LEVELS_WAVE_N];
 static uint8_t bar[LEVELS_BANDS];
 static uint8_t cap[LEVELS_BANDS];
 static uint8_t cap_hold[LEVELS_BANDS];
@@ -70,6 +86,37 @@ box(lv_layer_t *layer, lv_draw_rect_dsc_t *d, uint32_t color, int32_t x1,
 	lv_draw_rect(layer, d, &r);
 }
 
+/*
+ * Draws the waveform in a, with lines line high: a column for each of
+ * its columns, the oldest at the left.
+ */
+static void
+draw_wave(lv_layer_t *layer, lv_draw_rect_dsc_t *d, const lv_area_t *a,
+    int32_t line)
+{
+	int32_t w, mid, room, x1, x2, half;
+
+	w = lv_area_get_width(a);
+	mid = (a->y1 + a->y2) / 2;
+	/* Half the height, less a line above and below. */
+	room = lv_area_get_height(a) / 2 - line;
+	for (int i = 0; i < LEVELS_WAVE_N; i++) {
+		x1 = a->x1 + i * w / LEVELS_WAVE_N;
+		x2 = a->x1 + (i + 1) * w / LEVELS_WAVE_N - 1;
+		if (x2 < x1)
+			x2 = x1;
+		if (wave_lost[i]) {
+			box(layer, d, UI_COLOR_ALARM, x1, x2, a->y1, a->y2);
+			continue;
+		}
+		/* At least a line, so that silence shows as a line. */
+		half = room * wave[i] / LEVELS_TOP;
+		if (half < line / 2)
+			half = line / 2;
+		box(layer, d, UI_COLOR_OK, x1, x2, mid - half, mid + half);
+	}
+}
+
 static void
 draw(lv_event_t *e)
 {
@@ -86,13 +133,18 @@ draw(lv_event_t *e)
 	line = h / LINE_DIV;
 	if (line < 2)
 		line = 2;
-	base = a.y2;
+	/* The waveform has its line in the middle, the spectrum at the foot. */
+	base = view == VIEW_WAVE ? (a.y1 + a.y2 + line) / 2 : a.y2;
 	lv_draw_rect_dsc_init(&d);
 
 	if (!playing) {
 		d.radius = LV_RADIUS_CIRCLE;
 		box(layer, &d, UI_COLOR_SILENT_EDGE, a.x1, a.x2,
 		    base - line + 1, base);
+		return;
+	}
+	if (view == VIEW_WAVE) {
+		draw_wave(layer, &d, &a, line);
 		return;
 	}
 	pitch = w / LEVELS_BANDS;
@@ -115,6 +167,15 @@ draw(lv_event_t *e)
 	}
 }
 
+/* A tap anywhere on the page switches between the two views. */
+static void
+clicked(lv_event_t *e)
+{
+	(void)e;
+	view = view == VIEW_WAVE ? VIEW_BANDS : VIEW_WAVE;
+	lv_obj_invalidate(spec);
+}
+
 /* Builds the page in page, with no music. Returns 0 or an errno value. */
 int
 ui_music_create(lv_obj_t *page)
@@ -129,6 +190,8 @@ ui_music_create(lv_obj_t *page)
 	lv_obj_set_size(spec, w * SPEC_W_PCT / 100, h * SPEC_H_PCT / 100);
 	lv_obj_center(spec);
 	lv_obj_add_event_cb(spec, draw, LV_EVENT_DRAW_MAIN, NULL);
+	lv_obj_add_flag(page, LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_add_event_cb(page, clicked, LV_EVENT_CLICKED, NULL);
 	return (0);
 }
 
@@ -168,15 +231,33 @@ step(const uint8_t *level)
 }
 
 /*
- * Shows the bands in v, or none when v is NULL: music-rx is not running.
+ * Takes the waveform in v, when it is whole. Returns true when it
+ * changed.
+ */
+static bool
+take_wave(const struct levels_view *v)
+{
+	if (v->wave_n != LEVELS_WAVE_N)
+		return (false);
+	if (memcmp(wave, v->wave, sizeof(wave)) == 0 &&
+	    memcmp(wave_lost, v->wave_lost, sizeof(wave_lost)) == 0)
+		return (false);
+	memcpy(wave, v->wave, sizeof(wave));
+	memcpy(wave_lost, v->wave_lost, sizeof(wave_lost));
+	return (true);
+}
+
+/*
+ * Shows the music in v, or none when v is NULL: music-rx is not running.
  * Called every 40 ms while the page is shown, also when the file holds
- * no new hop, so the bars fall smoothly.
+ * no new hop, so the bars fall smoothly. Both views follow the music, so
+ * a tap shows the other at once.
  */
 void
 ui_music_show(const struct levels_view *v)
 {
 	static const uint8_t silent[LEVELS_BANDS];
-	bool moved;
+	bool moved, wave_moved;
 
 	if (v == NULL || strcmp(v->state, "playing") != 0) {
 		if (playing) {
@@ -185,6 +266,8 @@ ui_music_show(const struct levels_view *v)
 			memset(cap, 0, sizeof(cap));
 			memset(cap_hold, 0, sizeof(cap_hold));
 			red_left = 0;
+			memset(wave, 0, sizeof(wave));
+			memset(wave_lost, 0, sizeof(wave_lost));
 			lv_obj_invalidate(spec);
 		}
 		if (v != NULL) {
@@ -193,6 +276,7 @@ ui_music_show(const struct levels_view *v)
 		}
 		return;
 	}
+	wave_moved = take_wave(v) || !playing;
 	moved = !playing;
 	playing = true;
 	/* A hop lost since the last call turns the bars red for a moment. */
@@ -206,6 +290,6 @@ ui_music_show(const struct levels_view *v)
 	lost_known = true;
 	if (step(v->n == LEVELS_BANDS ? v->bands : silent))
 		moved = true;
-	if (moved)
+	if (view == VIEW_WAVE ? wave_moved : moved)
 		lv_obj_invalidate(spec);
 }

@@ -4,7 +4,7 @@
  */
 
 /*
- * The music's spectrum, for the music page.
+ * The music's spectrum and waveform, for the music page.
  *
  * music-rx cuts what it plays into hops of LEVELS_HOP_MS. At the end of
  * each hop it takes the last LEVELS_FFT_N frames, mixed to mono, and
@@ -20,10 +20,16 @@
  *	seq 4711
  *	lost 3
  *	bands 0 12 45 ...
+ *	wave 31 28 - 40 ...
  *
  * state is music-rx's state, as in its status file (music_status.h).
  * seq counts the hops made since music-rx started, and lost the hops
  * with a lost packet in them. A reader skips keys it does not know.
+ *
+ * The waveform is the last LEVELS_WAVE_N columns of LEVELS_WAVE_MS each,
+ * the oldest first. A column is the largest sample in it, of either
+ * channel, as 0 to LEVELS_TOP of full scale. A column with silence in
+ * place of a lost packet, or of an empty buffer, is written as "-".
  *
  * The bands are spaced evenly in pitch: each is the same number of
  * semitones wide, as far as the transform's bins allow. In the bass a
@@ -52,12 +58,15 @@
 #define LEVELS_TOP	100
 #define LEVELS_FLOOR_DB (-70)
 #define LEVELS_CEIL_DB	(-10)
+/* The waveform: 2 s in columns of 5 ms, about one packet each. */
+#define LEVELS_WAVE_MS 5
+#define LEVELS_WAVE_N  400
 /*
  * The longest text levels_format() writes, with its NUL: a state of
- * LEVELS_WORD - 1 characters, the largest numbers, and every band at
- * LEVELS_TOP.
+ * LEVELS_WORD - 1 characters, the largest numbers, and every band and
+ * column at LEVELS_TOP.
  */
-#define LEVELS_TEXT_MAX (128 + LEVELS_BANDS * 4)
+#define LEVELS_TEXT_MAX (128 + LEVELS_BANDS * 4 + 8 + LEVELS_WAVE_N * 4)
 #define LEVELS_WORD	24
 
 struct levels {
@@ -79,6 +88,14 @@ struct levels {
 	float sin_t[LEVELS_FFT_N / 2];
 	float re[LEVELS_FFT_N];
 	float im[LEVELS_FFT_N];
+	/* The waveform's columns: wave[wave_pos] is the oldest. */
+	uint8_t wave[LEVELS_WAVE_N];
+	bool wave_lost[LEVELS_WAVE_N];
+	uint32_t wave_pos;
+	/* The column being filled: its frames, largest sample and loss. */
+	uint32_t col_frames;
+	int32_t col_peak;
+	bool col_lost;
 };
 
 /* What a reader takes from the file. */
@@ -89,6 +106,9 @@ struct levels_view {
 	uint32_t lost;
 	size_t n; /* bands in bands, the lowest first */
 	uint8_t bands[LEVELS_BANDS];
+	size_t wave_n; /* columns in wave, the oldest first */
+	uint8_t wave[LEVELS_WAVE_N];
+	bool wave_lost[LEVELS_WAVE_N];
 };
 
 void levels_init(struct levels *l);
