@@ -412,7 +412,7 @@ that our driver sets it up when it loads.
    ```
    The node streams its track to the Pi, again and again, and the
    speaker plays it.
-3. Tap "Gateway" if it is not shown. The lanes flow.
+3. Tap "Music" if it is not shown. The green bars move with the music.
 4. In the Pi's terminal, ping the node:
    ```sh
    SOCK=/t1s ping 192.0.2.10
@@ -423,9 +423,10 @@ that our driver sets it up when it loads.
    ```
    It prints how much of the bus it fills. With the node's music, the
    bus is full.
-6. Watch the lanes cross the middle, read the ping's times, and listen
-   to the music. Without PLCA the music sticks and breaks up, but the
-   tune can still be heard.
+6. Watch the bars, read the ping's times, and listen to the music.
+   Without PLCA the music sticks and breaks up, but the tune can still
+   be heard. The bars turn red for each packet of music that did not
+   arrive, and many pings get no reply.
 7. Stop the download with Ctrl+C, then ping, then the music:
    ```powershell
    .\tools\t1s-node.ps1 music off
@@ -434,10 +435,9 @@ that our driver sets it up when it loads.
    is the longest wait of the take. The node's "refused" counts the
    packets of music it found no room for on the bus.
 
-When the 10BASE-T1S node stops answering in take 1, the top rows of the
-CAN node's half stay red, ping gets no replies and the music stops.
-Press the reset button of the node's XIAO ESP32S3. The node starts again
-with PLCA as it was last set.
+When the 10BASE-T1S node stops answering in take 1, ping gets no
+replies and the music stops. Press the reset button of the node's XIAO
+ESP32S3. The node starts again with PLCA as it was last set.
 
 ### Take 2, with PLCA
 
@@ -449,15 +449,15 @@ with PLCA as it was last set.
    Pi's password, and ends with `PLCA is on in every node`.
 2. Do steps 2 to 7 of take 1 again.
 
-With PLCA, the columns cross the middle in step, the ping's times stay
-low and even, and the music plays cleanly, with the same download on the
-bus. Compare the max of the two takes.
+With PLCA, the music plays cleanly and the bars stay green, with the
+same download on the bus. The ping's times stay low and even. Compare
+the max of the two takes.
 
 Say that without PLCA a node sends when it finds the bus quiet. When two
 nodes send at once, both back off for a random time and try again, so
 nobody can say how long a node waits. With PLCA, every node gets its
 turn in each round. The download takes the laptop's turns. The node's
-music, its lane columns and its ping replies go in the node's own turns.
+music and its ping replies go in the node's own turns.
 
 The download goes to an address that no node has. Every node's chip
 drops its frames, so it takes only the bus, not the nodes' processors.
