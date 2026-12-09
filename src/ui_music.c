@@ -9,11 +9,11 @@
  * One object across the page draws the music itself, in its draw event,
  * in one of two views. A tap on the page switches between them.
  *
- * The waveform, shown first: the last two seconds of the music, the
- * newest at the right, as a column for each 5 ms, as tall above and
- * below the middle as the loudest sample in it. A column with silence in
- * place of a lost packet is red from top to bottom, so each loss stays
- * in view while it scrolls across.
+ * The waveform, shown first: the last second of the music, the newest
+ * at the right, as a column for each 5 ms, as tall above and below the
+ * middle as the loudest sample in it, on a fixed scale. A column with
+ * silence in place of a lost packet is red from top to bottom, so each
+ * loss stays in view while it scrolls across.
  *
  * The spectrum: a bar for each band, the lowest at the left, rising
  * from a baseline, with a cap at the bar's recent peak. A bar jumps up
@@ -55,6 +55,12 @@
 #define CAP_HOLD 12
 /* For how many calls the bars stay red after a lost packet: 0.3 s. */
 #define LOST_HOLD 8
+/*
+ * The waveform's fixed scale: the level, out of LEVELS_TOP, that fills
+ * the height. A quarter of full scale: the demo's track peaks at 24% of
+ * full scale, so all of it fits. A louder sample stops at the edge.
+ */
+#define WAVE_TOP 25
 
 enum view { VIEW_WAVE, VIEW_BANDS };
 
@@ -110,7 +116,9 @@ draw_wave(lv_layer_t *layer, lv_draw_rect_dsc_t *d, const lv_area_t *a,
 			continue;
 		}
 		/* At least a line, so that silence shows as a line. */
-		half = room * wave[i] / LEVELS_TOP;
+		half = room * wave[i] / WAVE_TOP;
+		if (half > room)
+			half = room;
 		if (half < line / 2)
 			half = line / 2;
 		box(layer, d, UI_COLOR_OK, x1, x2, mid - half, mid + half);
