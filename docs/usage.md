@@ -739,6 +739,31 @@ round, for all its frames. So the laptop's music and its replies to
 ping wait behind its own download. With `--rate 10000` the laptop's
 queue stays full.
 
+### From the 10BASE-T1S node
+
+The 10BASE-T1S node can fill the bus too. It is then a busy node of
+its own, and the laptop's music has to share the bus with it. The
+node's console command `fill` sends 1472-byte UDP datagrams to the same
+sink address and port. [tools/node-fill.ps1](../tools/node-fill.ps1)
+types it on the node's serial port from the laptop, in any PowerShell.
+
+| Command | What it does |
+|---|---|
+| `.\tools\node-fill.ps1 on` | Fills at 10000 kbit/s, then shows the counts of the first second |
+| `.\tools\node-fill.ps1 on 3000` | Fills at 3000 kbit/s |
+| `.\tools\node-fill.ps1 off` | Shows the counts, then stops |
+| `.\tools\node-fill.ps1` | Shows the rate and the counts since it started |
+
+"sent" counts the datagrams the node's network stack took, and
+"refused" the ones it had no room for. The node gets about 6000 kbit/s
+through the SPI link to its MAC-PHY. So 10000 is as fast as it can,
+and with the music stream the bus is about 80 % full. `-Port` names
+the node's serial port, `COM6` by default. Close any serial monitor
+that holds it first.
+
+The sink address resolves only while `/t1s` runs on the Pi. Without
+it, the node refuses almost every datagram, and the script warns.
+
 ## PLCA on and off
 
 The PLCA scene of [demo.md](demo.md#plca-two-takes) runs the bus with

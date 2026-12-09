@@ -106,6 +106,11 @@ The first release.
   `/t1s` again with a new `plca_id`. `tools/evb-plca.ps1` sets the PLCA
   settings of the EVB-LAN8670-USB, and `tools/plca-bus.ps1` switches
   all three nodes in an order that keeps the mixed bus short.
+- `tools/node-fill.ps1` starts and stops the 10BASE-T1S node's bus
+  filler, its console command `fill`, from the laptop. The node then
+  sends to the same sink address without pause, a busy node next to
+  the laptop's music. The script shows the node's counts of datagrams
+  sent and refused, and warns when it refuses most of them.
 - The presenter's guide for the PLCA scene.
 - The presenter's guide as one script in the order of the demo, from
   the CAN light to the touch glass, with what to say in each scene and
