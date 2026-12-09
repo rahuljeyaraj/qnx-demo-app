@@ -681,6 +681,37 @@ with [FFmpeg](https://ffmpeg.org/):
 ffmpeg -i track.flac -ac 2 -ar 48000 -sample_fmt s16 track.wav
 ```
 
+### The 10BASE-T1S node's music
+
+The 10BASE-T1S node can send the music stream too, from a track in its
+flash. In the PLCA scene its music then shares the bus with a download
+from another node, the laptop. Its packets are the laptop's: 5 ms of
+music each, at the track's rate. The track is mono, and each packet
+carries it in both channels. The README of
+[t1s-node-esp32s3](https://github.com/rahuljeyaraj/t1s-node-esp32s3),
+"The music", says how to write the track into the node's flash.
+
+[tools/t1s-node.ps1](../tools/t1s-node.ps1) types the node's console
+command `music` on its serial port from the laptop, in any PowerShell:
+
+| Command | What it does |
+|---|---|
+| `.\tools\t1s-node.ps1 music on` | Streams the track to the Pi from its beginning, again and again, then shows the counts of the first second |
+| `.\tools\t1s-node.ps1 music off` | Stops the music and shows the counts |
+| `.\tools\t1s-node.ps1 music` | Shows where the music is in the track, and the counts since it started |
+
+```
+node: music: on, 0:01 of 0:38 at 48000 Hz to 192.0.2.1:50020, 206 sent, 0 refused, 0 stalls
+```
+
+"sent" counts the packets the node's network stack took, and
+"refused" the ones its MAC-PHY had no room for. The node does not send
+a refused packet again, so music-rx counts it lost. "stalls" counts the
+times the node fell more than 0.2 s behind. `-Port` names the node's
+serial port, `COM6` by default. Close any serial monitor that holds it
+first. music-rx's log names the node's address, 192.0.2.10, as the
+stream's source.
+
 ### Test files
 
 `tools/music-wav.py` writes test WAV files made from sine waves, so they
@@ -737,22 +768,23 @@ the Pi would have to read each one over SPI.
 The laptop is one node of the bus. PLCA gives it one turn in each
 round, for all its frames. So the laptop's music and its replies to
 ping wait behind its own download. With `--rate 10000` the laptop's
-queue stays full.
+queue stays full. The 10BASE-T1S node's music does not wait behind it,
+since the node has a turn of its own.
 
 ### From the 10BASE-T1S node
 
 The 10BASE-T1S node can fill the bus too. It is then a busy node of
 its own, and the laptop's music has to share the bus with it. The
 node's console command `fill` sends 1472-byte UDP datagrams to the same
-sink address and port. [tools/node-fill.ps1](../tools/node-fill.ps1)
+sink address and port. [tools/t1s-node.ps1](../tools/t1s-node.ps1)
 types it on the node's serial port from the laptop, in any PowerShell.
 
 | Command | What it does |
 |---|---|
-| `.\tools\node-fill.ps1 on` | Fills at 10000 kbit/s, then shows the counts of the first second |
-| `.\tools\node-fill.ps1 on 3000` | Fills at 3000 kbit/s |
-| `.\tools\node-fill.ps1 off` | Shows the counts, then stops |
-| `.\tools\node-fill.ps1` | Shows the rate and the counts since it started |
+| `.\tools\t1s-node.ps1 fill on` | Fills at 10000 kbit/s, then shows the counts of the first second |
+| `.\tools\t1s-node.ps1 fill on 3000` | Fills at 3000 kbit/s |
+| `.\tools\t1s-node.ps1 fill off` | Shows the counts, then stops |
+| `.\tools\t1s-node.ps1 fill` | Shows the rate and the counts since it started |
 
 "sent" counts the datagrams the node's network stack took, and
 "refused" the ones it had no room for. The node gets about 6000 kbit/s
