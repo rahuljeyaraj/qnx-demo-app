@@ -159,18 +159,30 @@ describes LANE_CMD and the lanes.
 
 ### Music
 
-The page draws the spectrum of the music that `music-rx` plays
-([below](#music-over-the-10base-t1s-bus)). Each of its 32 bars is one
-frequency band, from 50 Hz at the left to 16 kHz at the right. The
-bands are spaced evenly in pitch. A bar is as tall as its band is loud.
-It rises at once and falls slowly, and a white cap marks its recent
-peak. While the page is shown, the app reads music-rx's levels file,
-the file of `-m`, 25 times a second. The page changes nothing.
+The page draws the music that `music-rx` plays
+([below](#music-over-the-10base-t1s-bus)), in one of two views. A tap
+anywhere on the page switches between them. While the page is shown,
+the app reads music-rx's levels file, the file of `-m`, 25 times a
+second. The page changes nothing.
+
+The waveform comes first. It shows the last second of the music, the
+newest at the right, as a column for each 5 ms, about one packet. A
+column reaches as far above and below the middle as the loudest sample
+in it. The scale is fixed: the full height stands for a quarter of full
+scale, and louder samples stop at the edge. A column with silence in
+place of a lost packet is red from top to bottom, so each loss stays in
+view for a second while it scrolls across. When music-rx's buffer runs
+empty, the waveform runs on in red until the music comes back.
+
+The spectrum has 32 bars, one for each frequency band, from 50 Hz at
+the left to 16 kHz at the right. The bands are spaced evenly in pitch.
+A bar is as tall as its band is loud. It rises at once and falls
+slowly, and a white cap marks its recent peak.
 
 | Picture | When |
 |---|---|
-| Green bars that move with the music | A stream plays |
-| Red bars, for a moment | A packet was lost, and music-rx played silence in its place |
+| A green waveform, or green bars, that move with the music | A stream plays |
+| Red columns that scroll across the waveform, or red bars for a moment | A packet was lost, and music-rx played silence in its place |
 | A flat grey line | No stream plays, or music-rx has stopped, or its levels file is missing or more than 1 s old |
 
 music-rx's counts of packets, losses and underruns are in its status
@@ -538,7 +550,8 @@ in memory, and is written again in place twice a second.
 cat /dev/shmem/music-rx.levels
 ```
 
-The page "Music" draws its bars from this file. music-rx cuts what it
+The page "Music" draws its waveform and its bars from this file.
+music-rx cuts what it
 plays into hops of 20 ms. At the end of each hop it takes the last 2048
 frames it played, mixes them to mono, and works out their spectrum with
 a fast Fourier transform, through a Hann window. It sums the power into
@@ -556,6 +569,7 @@ lost.
 | `seq` | Hops made since music-rx started |
 | `lost` | Hops with a lost packet in them, since music-rx started |
 | `bands` | The newest hop's 32 levels, the lowest band first |
+| `wave` | The last second of the music as 200 columns of 5 ms, the oldest first. A column is the largest sample in it, of either channel, from 0 to 100 of full scale. `-` marks a column with silence in place of a lost packet or of an empty buffer |
 
 It is written again in place 25 times a second, and once more with the
 state `stopped` when music-rx ends.
@@ -992,8 +1006,8 @@ py -3 tools/music-wav.py -k tone -r 44100 tone44.wav
 | Copy `tone48.wav` to the Pi and play it with `aplay -D "plughw:CARD=BCM2711 pcm,DEV=0"` while music-rx waits | The tone plays from the HAT. music-rx keeps waiting |
 | `py -3 tools/music-send.py tone48.wav` | The log has the lines of a stream's start, a line of counts every 10 s, then `ended by the sender` and the stream's counts with `0 lost, 0 late`. The tone plays all through |
 | The same with `tone44.wav` | The same at 44100 Hz |
-| Tap the tab "Music" while a stream plays | Green bars move in from the right. `cat /dev/shmem/music-rx` shows `state playing`, `kbit_s` about 1660, and counts that go up |
-| Stop the sender with Ctrl+C | Within a second the bars give way to a flat grey line |
+| Tap the tab "Music" while a stream plays | A green waveform runs in from the right. A tap on the page shows green bars, and another the waveform again. `cat /dev/shmem/music-rx` shows `state playing`, `kbit_s` about 1660, and counts that go up |
+| Stop the sender with Ctrl+C | Within a second the waveform gives way to a flat grey line |
 | `py -3 tools/music-send.py --loop track.wav` for 10 minutes, with the page "Gateway" shown | No underruns. A few lost packets at most, each one counted in `rx_fcs_err` or `rx_incomplete` of `SOCK=/t1s sysctl hw.lan865x.stats`. The lanes keep their 125 ms and the pings their replies |
 | `/data/demo/chip-reset.sh 3` while a stream plays | The music stops. The log has `no packet for 2000 ms; stopped`, then `back after a gap, ... packets lost`. The music comes back |
 | As root, `kill -9` the process of `/t1s` while a stream plays | The log has `net: recvfrom: ...; opening the socket again`, then `net: listening on UDP port 50020 in /t1s`. The music comes back |

@@ -358,10 +358,12 @@ TLV320AIC3104 codec driver, on the ReSpeaker HAT's speaker.
    ```sh
    py -3 tools/music-send.py --loop track.wav
    ```
-   The speaker plays the track, and the green bars rise and fall with
-   it, the bass at the left and the treble at the right. A lost packet,
-   played as a moment of silence, turns the bars red for a moment. The
-   stream takes about a sixth of the bus's 10 Mbit/s.
+   The speaker plays the track, and its green waveform runs across the
+   page from the right. A lost packet, played as a moment of silence,
+   shows as a red column that scrolls across with it. A tap on the page
+   shows the music as bars instead, the bass at the left and the treble
+   at the right. The stream takes about a sixth of the bus's
+   10 Mbit/s.
 3. Tap "Gateway". The lanes flow while the music plays on. Both share
    the bus.
 4. Ctrl+C in the laptop's terminal stops the music at once.
