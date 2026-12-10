@@ -339,6 +339,39 @@ test_only_the_newest_are_timed(void)
 	T_EQ_U32(a.drag.sets, AMBIENT_TIMED + 1);
 }
 
+static void
+test_ring_lit_only_while_shown(void)
+{
+	const struct ambient_rgb teal = { 0x00, 0x80, 0x80 };
+	uint8_t m[RING_SET_LEN];
+	uint32_t wait;
+	struct ambient a;
+
+	setup(&a);
+	/* At start-up the page is not shown: the ring goes dark. */
+	ambient_shown(&a, false);
+	T_EQ_U32(ambient_next(&a, 1000, m, &wait), RING_SET_LEN);
+	T_EQ_U32(m[3], RING_SHOWS_COLOUR);
+	T_EQ_U32(m[4] | m[5] | m[6], 0);
+	/* Shown before the wheel gave a colour: nothing to send. */
+	ambient_shown(&a, true);
+	T_EQ_U32(ambient_next(&a, 1000 + GAP_MS, m, &wait), 0);
+	ambient_want(&a, teal);
+	T_EQ_U32(ambient_next(&a, 1000 + GAP_MS, m, &wait), RING_SET_LEN);
+	T_EQ_U32(m[6], 0x80);
+	/* Left: dark again. */
+	ambient_shown(&a, false);
+	T_EQ_U32(ambient_next(&a, 1000 + 2 * GAP_MS, m, &wait), RING_SET_LEN);
+	T_EQ_U32(m[4] | m[5] | m[6], 0);
+	/* Back: the wheel's last colour again. */
+	ambient_shown(&a, true);
+	T_EQ_U32(ambient_next(&a, 1000 + 3 * GAP_MS, m, &wait), RING_SET_LEN);
+	T_EQ_U32(m[4], 0x00);
+	T_EQ_U32(m[5], 0x80);
+	T_EQ_U32(m[6], 0x80);
+	T_EQ_U32(a.sets, 4);
+}
+
 static const struct t_case cases[] = {
 	T_CASE(test_decode_good),
 	T_CASE(test_decode_bad),
@@ -352,6 +385,7 @@ static const struct t_case cases[] = {
 	T_CASE(test_drag_done_without_answer),
 	T_CASE(test_late_answers_are_timed),
 	T_CASE(test_only_the_newest_are_timed),
+	T_CASE(test_ring_lit_only_while_shown),
 };
 
 int

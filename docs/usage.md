@@ -82,6 +82,11 @@ hand on the wheel leaves the swatch in view.
 | The ring's colour | The node reports a colour from the wheel, or its link colours |
 | Dark with a red rim | No RING_STATE for 1.5 s, or none yet |
 
+The ring is lit only while this page is shown. The app turns it off at
+start-up and each time another page is shown, with a RING_SET with
+black. When this page is shown again, the wheel's last colour goes out
+again. Before the first touch on the wheel the ring stays dark.
+
 A finger on the wheel picks a hue by its direction from the centre and a
 saturation by its distance. A white knob marks the point. The slider
 sets the brightness. It sends nothing until a colour has been picked.
@@ -932,7 +937,7 @@ slog2info -b demo_app
 demo-app 0.1.0: can0 in /can, colour ffb400; ring at 192.0.2.10:50010 in /t1s
 display 1: 1024x600
 can: can0: listening
-ring: the link, ffb400
+ring: colour, 000000
 light: on, ffb400, set by the node's button
 tap: LIGHT_CMD off sent
 light: off, ffb400, set by a LIGHT_CMD

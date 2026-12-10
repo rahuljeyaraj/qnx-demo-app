@@ -229,6 +229,9 @@ our driver in the io-sock instance `/t1s`.
 3. Slide the brightness bar at the right edge down and up again. The
    ring dims and brightens.
 
+The ring is lit only while the page "Ambient" is shown. On every other
+page it is dark.
+
 The round swatch on the left shows the colour the node reports back,
 not the one the finger picked. So it shows that each colour arrived.
 The hand on the wheel does not hide it. When the node is off the bus,

@@ -53,8 +53,27 @@ ambient_want(struct ambient *a, struct ambient_rgb c)
 {
 	a->want = c;
 	a->pending = true;
+	a->chosen = true;
+	a->chosen_rgb = c;
 	if (a->dragging)
 		a->drag.colours++;
+}
+
+/*
+ * The page was shown or left. Left, the ring is to go dark. Shown, it is
+ * to take the wheel's last colour again, if the wheel has given one.
+ * Called from the UI thread, also once at start-up with shown false.
+ */
+void
+ambient_shown(struct ambient *a, bool shown)
+{
+	static const struct ambient_rgb dark = { 0, 0, 0 };
+
+	a->shown = shown;
+	if (shown && !a->chosen)
+		return;
+	a->want = shown ? a->chosen_rgb : dark;
+	a->pending = true;
 }
 
 /* Writes the head of a message: its type and a new sequence number. */
