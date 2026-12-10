@@ -16,6 +16,11 @@
  * light on the CAN node does. A node with no RING_STATE for silent_ms is
  * shown as silent.
  *
+ * The ring is lit only while the page is shown. When the page goes, a
+ * RING_SET with black turns the ring off. When it comes back, the last
+ * colour of the wheel goes out again. Before the first touch on the
+ * wheel there is no colour, so the ring stays dark.
+ *
  * Portable C99: no QNX headers, so the host tests build it. Not thread
  * safe: one thread owns a struct ambient.
  */
@@ -77,9 +82,13 @@ struct ambient {
 	uint32_t poll_ms;
 	uint32_t silent_ms;
 
-	/* The newest colour from the wheel, and whether it is still to go. */
+	/* The newest colour to send, and whether it is still to go. */
 	struct ambient_rgb want;
 	bool pending;
+	/* The page is shown, and the last colour the wheel gave, if any. */
+	bool shown;
+	bool chosen;
+	struct ambient_rgb chosen_rgb;
 	/* The last message sent, and when. */
 	bool sent_any;
 	uint16_t seq;
@@ -113,6 +122,7 @@ void ambient_init(struct ambient *a, uint32_t gap_ms, uint32_t poll_ms,
     uint32_t silent_ms);
 int ambient_decode(const uint8_t *data, size_t len, struct ambient_state *s);
 void ambient_want(struct ambient *a, struct ambient_rgb c);
+void ambient_shown(struct ambient *a, bool shown);
 size_t ambient_next(struct ambient *a, uint64_t now_ms,
     uint8_t out[RING_SET_LEN], uint32_t *wait_ms);
 bool ambient_heard(struct ambient *a, uint64_t now_ms, const uint8_t *data,

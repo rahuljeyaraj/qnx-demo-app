@@ -349,6 +349,15 @@ ambient_show(struct app *a, enum ambient_view old)
 		    s->rgb.g, s->rgb.b);
 }
 
+/* The ambient page was shown or left: the ring is lit only while shown. */
+static void
+ambient_page(void *arg, bool shown)
+{
+	struct app *a = arg;
+
+	ambient_shown(&a->ambient, shown);
+}
+
 /* The colour wheel or the brightness slider was touched. */
 static void
 wheel_event(void *arg, enum ui_ambient_event ev, struct ambient_rgb c)
@@ -789,7 +798,7 @@ pages(struct app *a, bool have_table)
 	error = ui_light_create(page, tapped, a);
 	if (error != 0)
 		return (error);
-	page = ui_page_add("Ambient", NULL, NULL);
+	page = ui_page_add("Ambient", ambient_page, a);
 	if (page == NULL)
 		return (ENOMEM);
 	error = ui_ambient_create(page, wheel_event, a);
@@ -1034,6 +1043,8 @@ main(int argc, char *argv[])
 	app.music_path = o.music;
 	light_init(&app.light, rgb, SILENT_MS);
 	ambient_init(&app.ambient, RING_GAP_MS, RING_POLL_MS, RING_SILENT_MS);
+	/* The app starts on another page, so the ring starts dark. */
+	ambient_shown(&app.ambient, false);
 	if (start(&app, &o) != 0)
 		return (1);
 
