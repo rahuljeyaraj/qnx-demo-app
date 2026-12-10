@@ -81,11 +81,12 @@ Do these before each take, the rehearsals too.
    sudo sh /data/demo/start-demo.sh
    ```
    It starts everything afresh ([usage.md](usage.md#what-the-pi-runs-first)).
-   The app shows "CAN", and the lanes stand still. `plms` starts a
+   The app shows "T1S", and the lanes stand still. `plms` starts a
    crashed component again at most five times in one run, so a new run
    gives the crash scene all its tries back.
-2. If the CAN node's ring is lit, tap the screen's button once. The ring
-   turns off, so that the first tap of the demo turns it on.
+2. Tap "CAN" at the top of the touch screen. If the CAN node's ring is
+   lit, tap the screen's button once. The ring turns off, so that the
+   first tap of the demo turns it on.
 3. In the administrator PowerShell, check that PLCA is on in every node:
    ```powershell
    .\tools\plca-bus.ps1
@@ -223,13 +224,13 @@ The touch screen sets the colour of the ring on the 10BASE-T1S node. The
 app sends each colour in a UDP message over the 10BASE-T1S bus, through
 our driver in the io-sock instance `/t1s`.
 
-1. Tap "Ambient" at the top of the touch screen.
+1. Tap "T1S" at the top of the touch screen.
 2. Drag a finger around the colour wheel. The node's ring follows the
    finger.
 3. Slide the brightness bar at the right edge down and up again. The
    ring dims and brightens.
 
-The ring is lit only while the page "Ambient" is shown. On every other
+The ring is lit only while the page "T1S" is shown. On every other
 page it is dark.
 
 The round swatch on the left shows the colour the node reports back,

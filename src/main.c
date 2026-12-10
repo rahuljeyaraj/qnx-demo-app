@@ -4,10 +4,10 @@
  */
 
 /*
- * demo-app: the touch screen app of the demo. One page turns the ring
- * light on a CAN node on and off and shows it as the node reports it.
- * Another sets the colour of the ring on a 10BASE-T1S node from a colour
- * wheel, and shows that ring as the node reports it. The third shows the
+ * demo-app: the touch screen app of the demo. One page sets the colour
+ * of the ring on a 10BASE-T1S node from a colour wheel, and shows that
+ * ring as the node reports it. Another turns the ring light on a CAN
+ * node on and off and shows it as the node reports it. The third shows the
  * frames that the gateway passes between the two buses, and runs the
  * lanes of the two nodes while it is shown. The fourth shows the music
  * that music-rx plays, as a spectrum from music-rx's levels file. The
@@ -349,7 +349,7 @@ ambient_show(struct app *a, enum ambient_view old)
 		    s->rgb.g, s->rgb.b);
 }
 
-/* The ambient page was shown or left: the ring is lit only while shown. */
+/* The page "T1S" was shown or left: the ring is lit only while shown. */
 static void
 ambient_page(void *arg, bool shown)
 {
@@ -792,16 +792,16 @@ pages(struct app *a, bool have_table)
 	error = ui_create();
 	if (error != 0)
 		return (error);
+	page = ui_page_add("T1S", ambient_page, a);
+	if (page == NULL)
+		return (ENOMEM);
+	error = ui_ambient_create(page, wheel_event, a);
+	if (error != 0)
+		return (error);
 	page = ui_page_add("CAN", NULL, NULL);
 	if (page == NULL)
 		return (ENOMEM);
 	error = ui_light_create(page, tapped, a);
-	if (error != 0)
-		return (error);
-	page = ui_page_add("Ambient", ambient_page, a);
-	if (page == NULL)
-		return (ENOMEM);
-	error = ui_ambient_create(page, wheel_event, a);
 	if (error != 0)
 		return (error);
 	page = ui_page_add("Gateway", gateway_page, a);
@@ -1043,8 +1043,8 @@ main(int argc, char *argv[])
 	app.music_path = o.music;
 	light_init(&app.light, rgb, SILENT_MS);
 	ambient_init(&app.ambient, RING_GAP_MS, RING_POLL_MS, RING_SILENT_MS);
-	/* The app starts on another page, so the ring starts dark. */
-	ambient_shown(&app.ambient, false);
+	/* The app starts on the ring's page, before a touch on the wheel. */
+	ambient_shown(&app.ambient, true);
 	if (start(&app, &o) != 0)
 		return (1);
 

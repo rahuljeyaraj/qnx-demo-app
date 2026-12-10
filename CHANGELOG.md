@@ -43,7 +43,7 @@ The first release.
 - A guide for the presenter's laptop: the SSH login, `ifconfig` and
   `ping` on the Pi's 10BASE-T1S interface, and a Wireshark capture
   through the EVB-LAN8670-USB, also while the node is pulled off the bus.
-- A second page, "Ambient", with tabs to switch between the pages.
+- The first page, "T1S", and tabs to switch between the pages.
   A colour wheel and a brightness slider set the colour of the ring on
   the 10BASE-T1S node, with RING_SET over UDP. While a finger drags,
   the newest colour goes out at a steady pace, so a drag cannot flood
@@ -130,7 +130,7 @@ The first release.
 - Large text and few words on every page, for a 7-inch screen seen from
   a few metres away, with colour to carry the meaning. LVGL's TinyTTF
   draws the Montserrat font from LVGL's tree at sizes that follow the
-  screen's height. The tabs along the top are "CAN", "Ambient",
+  screen's height. The tabs along the top are "T1S", "CAN",
   "Gateway", "Music", "IMU" and "Climate".
 - A fifth page, "IMU", for QNX's thread priorities. Two threads read
   the IMU driver of qnx-asm330lhh (option `-I`), at priorities 20 and
