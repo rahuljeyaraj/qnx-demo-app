@@ -43,9 +43,9 @@ app then tries again, as when the instance stops.
 
 ## What the screen shows
 
-The screen has six pages. The tabs along the top, "CAN", "Ambient",
+The screen has six pages. The tabs along the top, "T1S", "CAN",
 "Gateway", "Music", "IMU" and "Climate", switch between them. The app
-starts on "CAN".
+starts on "T1S".
 
 The pages are seen from a few metres away, on a 7-inch screen. So they
 carry very little text, all of it large, and colour carries the meaning.
@@ -53,24 +53,7 @@ Red always means that something is missing or late. The text is drawn
 from the Montserrat font at sizes that follow the screen's height, so
 the layout fits any resolution.
 
-### CAN
-
-A large round button on the right and one huge word on the left.
-
-| Button | Word | When |
-|---|---|---|
-| Lit in the light's colour, with a glow | "On", in the light's colour | The node reports the light on |
-| Grey | "Off" | The node reports the light off |
-| Dark with a red rim | None | No LIGHT_STATE for 1.5 s, three of the node's reports, or none yet |
-
-A tap on the button sends LIGHT_CMD. A light the node reports as on is
-turned off. Otherwise the light is turned on in the colour of `-c`, also
-when the node is silent. The button shrinks a little while a finger is
-on it, and changes colour only when the node's LIGHT_STATE comes. The
-log says what set the light, from the node's report. That is a command
-over CAN, such as a tap, or the node's button.
-
-### Ambient
+### T1S
 
 The page sets the colour of the ring on the 10BASE-T1S node. On the left
 a round swatch shows the ring as the node reports it. In the middle is a
@@ -102,6 +85,23 @@ of [t1s-node-esp32s3](https://github.com/rahuljeyaraj/t1s-node-esp32s3).
 The app sends from a socket in the instance of `-t`, bound to a port the
 stack picks. It takes answers only from the address of `-n` and the port
 of `-p`.
+
+### CAN
+
+A large round button on the right and one huge word on the left.
+
+| Button | Word | When |
+|---|---|---|
+| Lit in the light's colour, with a glow | "On", in the light's colour | The node reports the light on |
+| Grey | "Off" | The node reports the light off |
+| Dark with a red rim | None | No LIGHT_STATE for 1.5 s, three of the node's reports, or none yet |
+
+A tap on the button sends LIGHT_CMD. A light the node reports as on is
+turned off. Otherwise the light is turned on in the colour of `-c`, also
+when the node is silent. The button shrinks a little while a finger is
+on it, and changes colour only when the node's LIGHT_STATE comes. The
+log says what set the light, from the node's report. That is a command
+over CAN, such as a tap, or the node's button.
 
 ### Gateway
 
@@ -943,7 +943,7 @@ ring: colour, 000000
 light: on, ffb400, set by the node's button
 tap: LIGHT_CMD off sent
 light: off, ffb400, set by a LIGHT_CMD
-page: Ambient light
+page: T1S
 ring: colour, ff5c5c
 wheel: drag of ...
 page: Gateway
@@ -990,7 +990,7 @@ Each check says what passes.
 
 | Check | Passes when |
 |---|---|
-| Start with the node on the bus | Within a second, the button shows the node's light and the log has a `light:` line |
+| Start with the node on the bus, and tap the tab "CAN" | Within a second, the button shows the node's light and the log has a `light:` line |
 | Send `0x210#00000000` from a shell (`can-write` of qnx/socketcan) | The node's ring goes off, then the button turns grey and the word says "Off" |
 | Send `0x210#0100c8ff` | The ring turns light blue, then the button does too |
 | Tap the button with the light off | The ring turns on in the `-c` colour, then the button does too |
@@ -1004,14 +1004,14 @@ The checks of the ambient light need the 10BASE-T1S node on the bus.
 
 | Check | Passes when |
 |---|---|
-| Tap the tab "Ambient" | The page shows, and the log has `page: Ambient`. Within a second the swatch shows the ring as the node reports it |
+| Tap the tab "T1S" | The page shows, and the log has `page: T1S`. Within a second the swatch shows the ring as the node reports it |
 | Drag a finger around the wheel | The ring follows the finger, and the swatch follows the ring. When the finger lifts, the log has a `wheel:` line with as many RING_SETs answered as sent |
 | Slide the brightness down | The ring dims, then the swatch does |
 | From the laptop, `python tools/ring.py set 00ff00` | The ring turns green, and within a second the swatch does too |
 | `python tools/ring.py link` | The ring shows its link colour, and the swatch does too |
 | On the node's console, `stop` | The ring turns red. After 1.5 s the swatch goes dark with a red rim |
 | Then `start` | Within a second of the link coming up, the swatch shows the link colour |
-| Tap the tab "CAN" | The light's page shows as before, and a tap on its button still works |
+| Tap the tab "CAN" | The 10BASE-T1S node's ring goes dark. The light's page shows as before, and a tap on its button still works |
 
 The checks of the gateway need both nodes and the gateway running.
 `can-read` and `can-write` come from qnx/socketcan and run with
@@ -1112,15 +1112,15 @@ inject-touch [-d display] [-i ms] x,y [x,y ...]
 The finger goes down at the first point, moves through the others, one
 every `-i` milliseconds (default 20), and lifts at the last. One point
 is a tap. Points are in the display's pixels. For example, on a
-1920x1080 display, this taps the tab "Ambient", then drags across the
+1920x1080 display, this taps the tab "T1S", then drags across the
 wheel from red to cyan, then taps the tab "Gateway":
 
 ```sh
-inject-touch 480,60
+inject-touch 160,60
 inject-touch -i 10 1190,260 1190,420 1190,600 1190,780 1190,940
 inject-touch 800,60
 ```
 
 The tabs share the top's width. On that display "CAN", "Music", "IMU"
-and "Climate" are at 160,60, 1120,60, 1440,60 and 1760,60, and the
+and "Climate" are at 480,60, 1120,60, 1440,60 and 1760,60, and the
 button "Busy" is at 960,980.

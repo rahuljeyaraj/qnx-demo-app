@@ -348,14 +348,11 @@ test_ring_lit_only_while_shown(void)
 	struct ambient a;
 
 	setup(&a);
-	/* At start-up the page is not shown: the ring goes dark. */
-	ambient_shown(&a, false);
+	/* Shown before the wheel gave a colour: the ring goes dark. */
+	ambient_shown(&a, true);
 	T_EQ_U32(ambient_next(&a, 1000, m, &wait), RING_SET_LEN);
 	T_EQ_U32(m[3], RING_SHOWS_COLOUR);
 	T_EQ_U32(m[4] | m[5] | m[6], 0);
-	/* Shown before the wheel gave a colour: nothing to send. */
-	ambient_shown(&a, true);
-	T_EQ_U32(ambient_next(&a, 1000 + GAP_MS, m, &wait), 0);
 	ambient_want(&a, teal);
 	T_EQ_U32(ambient_next(&a, 1000 + GAP_MS, m, &wait), RING_SET_LEN);
 	T_EQ_U32(m[6], 0x80);

@@ -17,19 +17,19 @@ made to be seen from a few metres away on a 7-inch screen. So they
 carry very little text, all of it large, and colour carries the
 meaning. Red always means that something is missing or late.
 
-The first page, "CAN", has one round button and one huge word. A tap
+The first page, "T1S", has a colour wheel and a brightness slider.
+While a finger drags on it, the app sends the newest colour in a UDP
+message over the 10BASE-T1S bus, at a steady pace. A swatch left of the
+wheel, where the hand does not hide it, shows the colour the node
+reports back.
+
+The second page, "CAN", has one round button and one huge word. A tap
 sends a command over CAN. The button changes only when the node's state
 report comes back. It is lit in the light's colour, with "On", when the
 light is on, and grey, with "Off", when it is off. So the screen also
 follows a press of the node's own button, and a tap that does not reach
 the node changes nothing. When the node stops reporting, the button
 goes dark with a red rim.
-
-The second page, "Ambient", has a colour wheel and a brightness slider.
-While a finger drags on it, the app sends the newest colour in a UDP
-message over the 10BASE-T1S bus, at a steady pace. A swatch left of the
-wheel, where the hand does not hide it, shows the colour the node
-reports back.
 
 The third page, "Gateway", draws the frames that
 [t1s-gateway](https://github.com/rahuljeyaraj/qnx-t1s-can-gateway)
