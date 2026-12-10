@@ -369,6 +369,37 @@ test_ring_lit_only_while_shown(void)
 	T_EQ_U32(a.sets, 4);
 }
 
+static void
+test_lift_keeps_hue_and_order(void)
+{
+	const struct ambient_rgb black = { 0, 0, 0 };
+	const struct ambient_rgb dim_red = { 13, 0, 0 };
+	const struct ambient_rgb orange = { 40, 20, 0 };
+	struct ambient_rgb c;
+
+	c = ambient_lift(black);
+	T_EQ_U32(c.r | c.g | c.b, 0);
+	/* Full brightness is drawn as it is. */
+	c = ambient_lift(red);
+	T_EQ_U32(c.r, 0xff);
+	T_EQ_U32(c.g | c.b, 0);
+	/* The slider's least, 5 %, is drawn at about half. */
+	c = ambient_lift(dim_red);
+	T_EQ_U32(c.r, 134);
+	T_EQ_U32(c.g | c.b, 0);
+	/* Half brightness: lifted, the two channels keep their share. */
+	c = ambient_lift(teal);
+	T_EQ_U32(c.r, 0);
+	T_EQ_U32(c.g, 192);
+	T_EQ_U32(c.b, 192);
+	c = ambient_lift(orange);
+	T_EQ_U32(c.r, 148);
+	T_EQ_U32(c.g, 74);
+	T_EQ_U32(c.b, 0);
+	/* A brighter ring still draws brighter. */
+	T_ASSERT(ambient_lift(teal).g > ambient_lift(orange).r);
+}
+
 static const struct t_case cases[] = {
 	T_CASE(test_decode_good),
 	T_CASE(test_decode_bad),
@@ -383,6 +414,7 @@ static const struct t_case cases[] = {
 	T_CASE(test_late_answers_are_timed),
 	T_CASE(test_only_the_newest_are_timed),
 	T_CASE(test_ring_lit_only_while_shown),
+	T_CASE(test_lift_keeps_hue_and_order),
 };
 
 int

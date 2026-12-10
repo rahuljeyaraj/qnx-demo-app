@@ -219,6 +219,33 @@ ambient_tick(struct ambient *a, uint64_t now_ms)
 	return (true);
 }
 
+/*
+ * The colour to draw for c on the screen. A ring at low brightness looks
+ * right to a camera, but the same colour drawn on the screen is almost
+ * black. So the brightest channel goes from 0..255 to AMBIENT_LIFT..255,
+ * and the others keep their share of it: the hue and the saturation stay,
+ * and a brighter ring still draws brighter. Black stays black.
+ */
+struct ambient_rgb
+ambient_lift(struct ambient_rgb c)
+{
+	unsigned int m, t;
+	struct ambient_rgb out;
+
+	m = c.r;
+	if (c.g > m)
+		m = c.g;
+	if (c.b > m)
+		m = c.b;
+	if (m == 0)
+		return (c);
+	t = AMBIENT_LIFT + (m * (255u - AMBIENT_LIFT) + 127u) / 255u;
+	out.r = (uint8_t)((c.r * t + m / 2u) / m);
+	out.g = (uint8_t)((c.g * t + m / 2u) / m);
+	out.b = (uint8_t)((c.b * t + m / 2u) / m);
+	return (out);
+}
+
 /* What the screen shows. */
 enum ambient_view
 ambient_view(const struct ambient *a)
