@@ -60,6 +60,12 @@ a round swatch shows the ring as the node reports it. In the middle is a
 colour wheel, and at the right edge a tall brightness slider. A right
 hand on the wheel leaves the swatch in view.
 
+The swatch is drawn brighter than the ring. A ring at low brightness
+films well, but the same colour on the screen is almost black. So the
+swatch's brightest channel is drawn between 128 and 255, never lower,
+and the other channels keep their share of it. The swatch keeps the
+ring's colour, and a brighter ring still draws a brighter swatch.
+
 | Swatch | When |
 |---|---|
 | The ring's colour | The node reports a colour from the wheel, or its link colours |

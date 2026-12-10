@@ -49,7 +49,8 @@ The first release.
   the newest colour goes out at a steady pace, so a drag cannot flood
   the bus. A swatch shows the ring only as the node reports it in
   RING_STATE, and a node with no report for 1.5 s is shown as silent.
-  The ring is lit only while the page is shown: on every other page,
+  The swatch is drawn brighter than the ring, so a dim ring still shows
+  its colour on the screen. The ring is lit only while the page is shown: on every other page,
   and at start-up, a RING_SET with black turns it off.
 - Options for the 10BASE-T1S io-sock instance, the node's address and
   its UDP port. Each socket is made in its own io-sock instance, so one

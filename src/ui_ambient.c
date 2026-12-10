@@ -299,8 +299,10 @@ ui_ambient_create(lv_obj_t *page, ui_ambient_fn *fn, void *arg)
 }
 
 /*
- * Shows the ring as the node reports it. s is the node's last report; it
- * is not read when view is AMBIENT_VIEW_SILENT and may be NULL then.
+ * Shows the ring as the node reports it, lifted by ambient_lift() so that
+ * a dim ring still shows its colour on the screen. s is the node's last
+ * report; it is not read when view is AMBIENT_VIEW_SILENT and may be NULL
+ * then.
  */
 void
 ui_ambient_show(enum ambient_view view, const struct ambient_state *s)
@@ -311,7 +313,7 @@ ui_ambient_show(enum ambient_view view, const struct ambient_state *s)
 		fill = lv_color_hex(UI_COLOR_SILENT_FILL);
 		edge = lv_color_hex(UI_COLOR_ALARM);
 	} else {
-		fill = to_lv(s->rgb);
+		fill = to_lv(ambient_lift(s->rgb));
 		edge = fill;
 	}
 	lv_obj_set_style_bg_color(swatch, fill, 0);

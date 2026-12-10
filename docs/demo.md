@@ -235,7 +235,9 @@ page it is dark.
 
 The round swatch on the left shows the colour the node reports back,
 not the one the finger picked. So it shows that each colour arrived.
-The hand on the wheel does not hide it. When the node is off the bus,
+It is drawn brighter than the ring, so a dim ring, which films well,
+still shows its colour on the screen. The hand on the wheel does not
+hide it. When the node is off the bus,
 the swatch turns dark, with a red rim.
 
 In Wireshark, the display filter `udp.port == 50010` shows the messages

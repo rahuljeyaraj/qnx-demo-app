@@ -37,6 +37,9 @@
 /* RING_SETs whose answers are timed, the newest ones. */
 #define AMBIENT_TIMED 8
 
+/* ambient_lift() draws a lit colour's brightest channel at least this. */
+#define AMBIENT_LIFT 128
+
 struct ambient_rgb {
 	uint8_t r;
 	uint8_t g;
@@ -129,6 +132,7 @@ bool ambient_heard(struct ambient *a, uint64_t now_ms, const uint8_t *data,
     size_t len);
 bool ambient_tick(struct ambient *a, uint64_t now_ms);
 enum ambient_view ambient_view(const struct ambient *a);
+struct ambient_rgb ambient_lift(struct ambient_rgb c);
 void ambient_drag_start(struct ambient *a, uint64_t now_ms);
 void ambient_drag_end(struct ambient *a);
 bool ambient_drag_done(struct ambient *a, uint64_t now_ms,
