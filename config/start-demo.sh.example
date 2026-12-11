@@ -38,12 +38,6 @@ APP_USER=qnxuser
 # readers run and a thread of its busy job spins on the page "IMU". QNX
 # takes one core or all of them.
 IMU_CPU=3
-# The IMU driver's priority, above the busy job's 15. The driver's thread
-# that reads the sensor takes the interrupt's pulses at the priority the
-# process started with, so the driver starts at this priority, not at
-# the shell's 10. Below 15 the busy job would starve the driver, and both
-# readers would stop.
-IMU_PRIO=21
 # The IMU's FIFO watermark: two time slots, about 50 interrupts a second
 # at 104 Hz, so the page's needles move smoothly.
 IMU_WATERMARK=6
@@ -171,8 +165,11 @@ LD_LIBRARY_PATH=$D:$LD_LIBRARY_PATH mtouch -c $D/mtouch.conf -U $APP_USER &
 
 # 6. The sensor drivers start as root, to attach their paths, and go on
 # as $APP_USER.
+# The IMU driver starts at the shell's priority. Its thread that reads
+# the sensor runs at the driver's -P, 21 by default, above the busy
+# job's 15. That needs qnx-asm330lhh from commit dc329a9 on.
 ids=$(id -u $APP_USER):$(id -g $APP_USER)
-on -C $IMU_CPU -p $IMU_PRIO $D/imu-asm330lhh -w $IMU_WATERMARK -U $ids &
+on -C $IMU_CPU $D/imu-asm330lhh -w $IMU_WATERMARK -U $ids &
 $D/rht-sht4x -U $ids &
 if ! waitfor /dev/imu0 5; then
 	echo "the IMU driver did not start"

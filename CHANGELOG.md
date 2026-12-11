@@ -141,6 +141,6 @@ The first release.
 - A sixth page, "Climate", with the temperature and the humidity from
   the SHT4x driver of qnx-sht4x (option `-H`), as huge numbers in
   coloured rings.
-- The example start script starts the IMU driver, on the last core at
-  priority 21, and the SHT4x driver. Both attach their paths as root
+- The example start script starts the IMU driver, on the last core, and
+  the SHT4x driver. Both attach their paths as root
   and go on as the app's user.

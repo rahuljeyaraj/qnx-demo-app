@@ -222,8 +222,9 @@ job ends, both move again.
 
 Both readers run on the last core only, and so does the IMU driver (the
 start script starts it with `on -C`). So one thread of the job spins on
-their core. The driver runs at priority 21, above the job. It reads the
-sensor and answers each read at the priority of the thread that asks.
+their core. The driver's thread that reads the sensor runs at priority
+21, above the job. The driver answers each read at the priority of the
+thread that asks.
 The first core has no thread of the job, so Screen, the touch driver
 and the app's own UI thread go on, and the screen shows what happens.
 QNX runs a thread on one core or on all of them, so each thread of the
@@ -312,8 +313,9 @@ The script does seven things, in this order.
 6. It starts the IMU driver and the SHT4x driver as root, so they can
    attach `/dev/imu0` and `/dev/rht0`, and they go on as the app's user
    (`-U`). The IMU driver runs on the last core only, where the page
-   "IMU" spins its busy job, at priority 21, above that job
-   ([above](#imu)). Its FIFO watermark is 6, so the needles move about
+   "IMU" spins its busy job. Its thread that reads the sensor runs at
+   priority 21, above that job ([above](#imu)). That needs
+   qnx-asm330lhh from commit dc329a9 on. Its FIFO watermark is 6, so the needles move about
    50 times a second. The script waits until both paths are there.
 7. It starts `demo-app` as an ordinary user.
 
