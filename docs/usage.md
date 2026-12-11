@@ -27,6 +27,7 @@ demo-app -V
 | `-m file` | `/dev/shmem/music-rx.levels` | The levels file of music-rx, for the page "Music" |
 | `-I path` | `/dev/imu0` | The path of the IMU driver, for the page "IMU" |
 | `-x` | | Take the tilt on the page "IMU" about the sensor's y axis, from x, instead of about its x axis, from y |
+| `-T` | | Show the tilt alone on the page "IMU": one dial, its needle at three times the tilt, and the tilt in degrees under it |
 | `-H path` | `/dev/rht0` | The path of the SHT4x driver, for the page "Climate" |
 | `-v` | | Verbose: log every touch and every colour the ring reports too, and write every log message to stderr |
 | `-V` | | Print the version and exit |
@@ -239,7 +240,13 @@ EINVAL.
 The tilt is taken about the sensor's x axis, from the accelerometer's
 y and z axes, or about its y axis, from x and z, with `-x`. Upside down
 reads as the nearest end, -90° or 90°. Records the driver marks as
-settling are skipped. `include/imu.h` is the driver's public header,
+settling are skipped.
+
+With `-T` the page shows the tilt alone. One dial stands in the middle,
+with the needle of the thread at 20. The needle swings three times as
+far as the board tilts, up to its end, so that a small lift shows. The
+tilt itself is written under the dial in degrees, in green. There are no
+priorities and no "Busy" button. `include/imu.h` is the driver's public header,
 from [qnx-asm330lhh](https://github.com/rahuljeyaraj/qnx-asm330lhh).
 
 ### Climate

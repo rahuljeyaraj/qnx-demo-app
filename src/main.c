@@ -34,7 +34,7 @@
      stream on the 10BASE-T1S bus, QNX thread priorities with the IMU, and the
      temperature and humidity
 
-%C [-vx] [-c rrggbb] [-d display] [-i interface] [-s prefix] [-t prefix]
+%C [-Tvx] [-c rrggbb] [-d display] [-i interface] [-s prefix] [-t prefix]
    [-n address] [-p port] [-g file] [-m file] [-I path] [-H path]
 %C -V
 
@@ -62,6 +62,9 @@ Options:
               /dev/imu0).
  -x           Take the tilt on the IMU page about the y axis of the
               sensor, from x, instead of about x, from y.
+ -T           Show the tilt alone on the IMU page: one dial in the middle,
+              its needle at three times the tilt, and the tilt in degrees
+              under it. No priorities and no Busy button.
  -H path      The path of the SHT4x driver, for the climate page (default
               /dev/rht0).
  -v           Verbose: log every touch and every report of the ring too,
@@ -228,6 +231,7 @@ struct opts {
 	const char *imu;
 	const char *rht;
 	bool across_x;
+	bool tilt_only;
 };
 
 static uint64_t
@@ -780,10 +784,11 @@ arm(struct app *a, uint32_t ms)
 
 /*
  * Builds the pages, in the order of the demo. The first is shown at
- * start-up. Returns 0 or an errno value.
+ * start-up. tilt_only builds the IMU page with the tilt alone (-T).
+ * Returns 0 or an errno value.
  */
 static int
-pages(struct app *a, bool have_table)
+pages(struct app *a, bool have_table, bool tilt_only)
 {
 	static const int prio[IMU_READERS] = { PRIO_HIGH, PRIO_LOW };
 	lv_obj_t *page;
@@ -819,7 +824,7 @@ pages(struct app *a, bool have_table)
 	page = ui_page_add("IMU", imu_page, a);
 	if (page == NULL)
 		return (ENOMEM);
-	error = ui_imu_create(page, prio, busy_tapped, a);
+	error = ui_imu_create(page, prio, busy_tapped, a, tilt_only);
 	if (error != 0)
 		return (error);
 	page = ui_page_add("Climate", climate_page, a);
@@ -904,7 +909,7 @@ start(struct app *a, const struct opts *o)
 	gw_problem = gateway_load(a, o->gw_conf);
 	a->gw.on_frame = gateway_frame;
 	a->gw.on_frame_arg = a;
-	error = pages(a, gw_problem == NULL);
+	error = pages(a, gw_problem == NULL, o->tilt_only);
 	if (error != 0) {
 		log_msg(LOG_ERROR, "screen: %s", strerror(error));
 		return (error);
@@ -950,7 +955,7 @@ options(int argc, char *argv[], struct opts *o, unsigned long *rgb,
 	char *end;
 	int c;
 
-	while ((c = getopt(argc, argv, "c:d:g:H:i:I:m:n:p:s:t:vVx")) != -1) {
+	while ((c = getopt(argc, argv, "c:d:g:H:i:I:m:n:p:s:t:TvVx")) != -1) {
 		switch (c) {
 		case 'c':
 			errno = 0;
@@ -997,6 +1002,9 @@ options(int argc, char *argv[], struct opts *o, unsigned long *rgb,
 		case 't':
 			o->t1s_sock = optarg;
 			break;
+		case 'T':
+			o->tilt_only = true;
+			break;
 		case 'v':
 			*verbose = true;
 			break;
@@ -1020,7 +1028,7 @@ main(int argc, char *argv[])
 	static struct app app;
 	struct opts o = { -1, DEFAULT_IF, DEFAULT_SOCK, DEFAULT_T1S_SOCK,
 		DEFAULT_NODE, RING_PORT, DEFAULT_GW_CONF, DEFAULT_MUSIC,
-		DEFAULT_IMU, DEFAULT_RHT, false };
+		DEFAULT_IMU, DEFAULT_RHT, false, false };
 	struct _pulse pulse;
 	struct light_rgb rgb;
 	enum ambient_view old;
