@@ -9,7 +9,8 @@
  * Each dial is an LVGL scale, the top half of a circle from -90 to +90
  * degrees, with a needle line. A needle is set only when its angle or
  * its colour changed, so a still board draws nothing. The Busy button
- * empties from the right while the busy job runs.
+ * empties from the right while the busy job runs. With tilt_only there
+ * is one dial, and the number under it is the tilt in degrees.
  *
  * Sizes follow the page, so the layout fits any resolution.
  */
@@ -35,12 +36,14 @@
 #define BUTTON_H_PCT 16
 #define BUTTON_Y_PCT 82
 /* Strokes and lengths as a share of the dial's diameter. */
-#define ARC_DIV		60
-#define MAJOR_DIV	14
-#define MINOR_DIV	24
-#define NEEDLE_PCT	44
-#define NEEDLE_DIV	30
-#define PIVOT_DIV	12
+#define ARC_DIV	   60
+#define MAJOR_DIV  14
+#define MINOR_DIV  24
+#define NEEDLE_PCT 44
+#define NEEDLE_DIV 30
+#define PIVOT_DIV  12
+/* With tilt_only the needle shows this many times the tilt. */
+#define TILT_GAIN	3
 
 #define COLOR_SCALE	0x6e7681
 #define COLOR_BUTTON	0x21262d
@@ -51,12 +54,19 @@ static const uint32_t reader_colour[IMU_READERS] = {
 	[IMU_RD_LOW] = UI_COLOR_WARN,
 };
 static const int32_t dial_x_pct[IMU_READERS] = { 26, 74 };
+/* With tilt_only: the one dial's centre, in percent of the page. */
+#define ONE_X_PCT 50
 
 static lv_obj_t *dial[IMU_READERS];
 static lv_obj_t *needle[IMU_READERS];
 static int32_t needle_len;
+/* The tilt each needle shows, in whole degrees, before TILT_GAIN. */
 static int32_t shown_deg[IMU_READERS];
 static uint32_t shown_colour[IMU_READERS];
+/* With tilt_only: the tilt in degrees, centred at deg_x, deg_y. */
+static bool one;
+static lv_obj_t *deg_label;
+static int32_t deg_x, deg_y;
 static lv_obj_t *button;
 static lv_obj_t *fill;
 static lv_obj_t *word;
@@ -126,6 +136,20 @@ make_dial(lv_obj_t *page, enum imu_rd r, int32_t d, int32_t x, int32_t y)
 	return (0);
 }
 
+/* Writes deg degrees in the label under the one dial, centred. */
+static void
+set_degrees(int32_t deg)
+{
+	char text[16];
+
+	/* U+00B0, the degree sign, in UTF-8. */
+	snprintf(text, sizeof(text), "%d\xc2\xb0", (int)deg);
+	lv_label_set_text(deg_label, text);
+	lv_obj_update_layout(deg_label);
+	lv_obj_set_pos(deg_label, deg_x - lv_obj_get_width(deg_label) / 2,
+	    deg_y - lv_obj_get_height(deg_label) / 2);
+}
+
 /* The priority p in large numbers, centred at x, y. */
 static int
 make_number(lv_obj_t *page, int p, uint32_t colour, int32_t x, int32_t y)
@@ -185,11 +209,12 @@ make_button(lv_obj_t *page, int32_t w, int32_t h)
 /*
  * Builds the page in page. prio gives each reader's priority, shown
  * under its dial. on_busy(arg) runs in the UI thread when Busy is
- * tapped. Returns 0 or an errno value.
+ * tapped. tilt_only builds the one dial with the tilt under it instead
+ * (see ui_imu.h). Returns 0 or an errno value.
  */
 int
 ui_imu_create(lv_obj_t *page, const int prio[IMU_READERS], ui_busy_fn *on_busy,
-    void *arg)
+    void *arg, bool tilt_only)
 {
 	int32_t w, h, d, x;
 	int error;
@@ -201,6 +226,21 @@ ui_imu_create(lv_obj_t *page, const int prio[IMU_READERS], ui_busy_fn *on_busy,
 	d = w * DIAL_W_PCT / 100;
 	if (d > h * DIAL_H_PCT / 100)
 		d = h * DIAL_H_PCT / 100;
+	if (tilt_only) {
+		one = true;
+		deg_x = w * ONE_X_PCT / 100;
+		deg_y = h * NUMBER_Y_PCT / 100;
+		error = make_dial(page, IMU_RD_HIGH, d, deg_x,
+		    h * DIAL_Y_PCT / 100);
+		if (error != 0)
+			return (error);
+		deg_label = ui_label(page, UI_TEXT_BIG,
+		    reader_colour[IMU_RD_HIGH], "");
+		if (deg_label == NULL)
+			return (ENOMEM);
+		ui_imu_show(IMU_RD_HIGH, false, 0, false);
+		return (0);
+	}
 	for (int r = 0; r < IMU_READERS; r++) {
 		x = w * dial_x_pct[r] / 100;
 		error = make_dial(page, (enum imu_rd)r, d, x,
@@ -218,26 +258,41 @@ ui_imu_create(lv_obj_t *page, const int prio[IMU_READERS], ui_busy_fn *on_busy,
 /*
  * Shows reader r's tilt. have is false while it has read none: the
  * needle rests at 0, grey. fresh is false when it has not read for a
- * moment: the needle is red.
+ * moment: the needle is red. With tilt_only only IMU_RD_HIGH is shown;
+ * the needle swings TILT_GAIN times as far, to its end at most, and the
+ * label under it says the tilt itself.
  */
 void
 ui_imu_show(enum imu_rd r, bool have, int32_t tilt_mdeg, bool fresh)
 {
 	uint32_t colour;
-	int32_t deg;
+	int32_t deg, real;
 
+	if (needle[r] == NULL)
+		return;
 	deg = have ? (tilt_mdeg + (tilt_mdeg >= 0 ? 500 : -500)) / 1000 : 0;
+	real = deg;
+	if (one) {
+		deg *= TILT_GAIN;
+		if (deg > TILT_MAX_MDEG / 1000)
+			deg = TILT_MAX_MDEG / 1000;
+		else if (deg < -TILT_MAX_MDEG / 1000)
+			deg = -TILT_MAX_MDEG / 1000;
+	}
 	colour = !have ? COLOR_SCALE :
 	    fresh      ? reader_colour[r] :
 			 UI_COLOR_ALARM;
-	if (deg == shown_deg[r] && colour == shown_colour[r])
+	if (real == shown_deg[r] && colour == shown_colour[r])
 		return;
 	if (colour != shown_colour[r])
 		lv_obj_set_style_line_color(needle[r], lv_color_hex(colour), 0);
-	if (deg != shown_deg[r] || shown_colour[r] == 0xffffffff)
+	if (real != shown_deg[r] || shown_colour[r] == 0xffffffff) {
 		lv_scale_set_line_needle_value(dial[r], needle[r], needle_len,
 		    deg);
-	shown_deg[r] = deg;
+		if (one)
+			set_degrees(real);
+	}
+	shown_deg[r] = real;
 	shown_colour[r] = colour;
 }
 
@@ -250,6 +305,8 @@ ui_imu_busy(uint32_t left_ms, uint32_t total_ms)
 {
 	int32_t w;
 
+	if (button == NULL)
+		return;
 	if (left_ms == 0) {
 		if (!busy_shown)
 			return;
