@@ -1,0 +1,516 @@
+# SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+# SPDX-License-Identifier: Apache-2.0
+#
+# Security policy of the demo's Raspberry Pi 4, part 3 of 7: the
+# programs that the QNX 8.0 Quick Start Target Image starts. Each has a
+# type of its own. tools/secpol-types.py gives them these types.
+#
+# The rights are the ones that secpolgenerate saw each program use, cut
+# down and checked on the Pi. Where a program changes its type after its
+# start, the type "..._run" has what it still needs then.
+#
+# qconn has no type here, so it cannot start. It lets a development PC
+# control the target, and the demo does not need it.
+
+# ===== slm and the start scripts =====
+
+# slm starts every service. The start scripts and the short commands in
+# them run with its type too.
+allow_attach slm_t /dev/slm-init;
+# The start script puts our pinger.sh over QNX's, in memory only.
+allow_link slm_t /usr/etc/startup/pinger.sh;
+allow slm_t self:ability {
+    # Starts each service as its own user, and in a process group that
+    # it can stop as one.
+    spawn_setuid:21,25,30,33,34,37,38,43,48
+    spawn_setgid:21,25,30,33,34,37,38,43,48,524,525
+    child_newapp
+    settypeid:slm_t,slogger2_t,pci_server_t,devb_t,random_t,fsevmgr_t,devc_con_t
+    settypeid:pipe_t,dumper_t,devc_pty_t,io_sock_t,mqueue_t,wpa_supplicant_t
+    settypeid:dhcpcd_t,ssh_t,console_t,io_usb_t,usblauncher_t,io_hid_t,i2c0_t
+    settypeid:i2c1_t,spi_t,drm_t,screen_t,mtouch_t,rpi_mbox_t,rpi_gpio_t
+    settypeid:rpi_thermal_t,io_snd_t,vchiq_t,vcsm_t,sensor_t,mm_renderer_t
+    settypeid:vncserv_t,fullscreen_winmgr_t,demolauncher_t
+    # pidin and slay in the scripts look at every process.
+    xprocess_query
+    # setconf: the host name, and where PAM finds its files.
+    confset:2,206,207
+    # pci-tool and gpio-bcm2711 read the PCIe and GPIO registers.
+    io:0
+    mem_phys:0xfd500000-0xfd509fff,0xfe200000-0xfe200fff
+    # Mounts /boot, /usr and /data, and gives some files their owners.
+    vfs/mount-blk
+    iofunc/chown
+    # ifconfig and sysctl in start_net.sh.
+    network/admin
+    # shutdown.
+    reboot
+    signal
+    mem_lock
+};
+# The scripts wait for these servers and write settings to some.
+allow slm_t { pci_server_t random_t devc_con_t mqueue_t io_usb_t io_hid_t
+    i2c0_t i2c1_t spi_t drm_t screen_t rpi_mbox_t rpi_gpio_t rpi_thermal_t
+    vchiq_t vcsm_t sensor_t mm_renderer_t }:channel connect;
+
+# ===== Log, files, pipes, terminals =====
+
+derive_type slogger2_t run slogger2_t__run;
+allow_attach slogger2_t {
+    /dev/slog
+    /dev/slog2/notify
+    /dev/slog2/stdout
+    /dev/slog2/stderr
+    /dev/console
+};
+allow slogger2_t self:ability {
+    nonroot
+    settypeid:slogger2_t__run
+};
+allow { slogger2_t slogger2_t__run } self:ability {
+    nonroot
+    # Writes the name of the process next to its messages.
+    xprocess_query
+};
+allow { slogger2_t slogger2_t__run } random_t:channel connect;
+
+allow_attach pci_server_t all+:/dev/pci/server_id_1;
+allow pci_server_t self:ability {
+    nonroot
+    # Shares the list of devices with its clients.
+    rsrcdbmgr
+    mem_lock
+    # The PCIe controller's registers. It maps the first page too.
+    io:0
+    mem_phys:0x0-0xfff,0xfd500000-0xfd509fff
+};
+
+# The SD card and the file systems on it. It starts as root and goes on
+# as user 20.
+derive_type devb_t run devb_t__run;
+allow_attach devb_t {
+    mount:/
+    /dev/hd0
+    /dev/hd0t12
+    /dev/hd0t178
+    /dev/hd0t179
+};
+# A mount can come before or after the change of type.
+allow_attach { devb_t devb_t__run } {
+    /boot
+    /usr
+    /data
+};
+allow devb_t self:ability {
+    setuid:20
+    setgid:20
+    settypeid:devb_t__run
+    # The card's controller, its interrupt and its DMA memory, and the
+    # firmware's mailbox for the card's voltage.
+    io:1
+    interrupt:158
+    mem_lock
+    mem_phys:0xfe00b000-0xfe00bfff,0xfe340000-0xfe340fff
+};
+allow { devb_t devb_t__run } self:ability {
+    nonroot
+    rsrcdbmgr
+};
+allow devb_t__run self:ability {
+    setuid:20
+    setgid:20
+};
+
+derive_type random_t run random_t__run;
+allow_attach random_t {
+    /dev/random
+    /dev/urandom
+};
+allow random_t self:ability {
+    setuid:22
+    setgid:22
+    # Keeps its state in locked memory.
+    mem_lock
+};
+# It is user 22 already when it changes its type.
+allow random_t self:ability {
+    nonroot
+    settypeid:random_t__run
+};
+allow { random_t random_t__run } self:ability {
+    nonroot
+    # Takes entropy from the kernel.
+    srandom
+};
+allow random_t__run devb_t:channel connect;
+
+derive_type fsevmgr_t run fsevmgr_t__run;
+allow_attach fsevmgr_t {
+    /dev/fsmgr
+    /dev/fsnotify
+};
+allow fsevmgr_t self:ability {
+    nonroot
+    settypeid:fsevmgr_t__run
+};
+
+# The serial console, and below the pseudo terminals for ssh. Both
+# terminal drivers tell the programs of a session about Ctrl-C and
+# about the end of the session.
+allow { devc_con_t devc_con_t__run devc_pty_t devc_pty_t__run } self:ability {
+    nonroot
+    session
+};
+derive_type devc_con_t run devc_con_t__run;
+allow_attach devc_con_t /dev/ser1;
+allow devc_con_t self:ability {
+    nonroot
+    rsrcdbmgr
+    settypeid:devc_con_t__run
+    # The mini UART's registers and interrupt.
+    interrupt:125
+    mem_phys:0xfe215000-0xfe215fff
+};
+
+derive_type pipe_t run pipe_t__run;
+allow_attach pipe_t {
+    pipe:/
+    /dev/pipe
+};
+allow pipe_t self:ability {
+    settypeid:pipe_t__run
+};
+allow { pipe_t pipe_t__run } self:ability {
+    setuid:24
+    setgid:24
+};
+allow { pipe_t pipe_t__run } self:ability {
+    nonroot
+    # SIGPIPE to a process that writes to a pipe without a reader.
+    signal:13
+};
+
+# Writes the core file of a process that crashed.
+derive_type dumper_t run dumper_t__run;
+allow_attach dumper_t dumper+:/proc/dumper;
+allow { dumper_t dumper_t__run } self:ability {
+    nonroot
+    # Is told about a crash, and reads the memory of that process.
+    dumper
+    mem_lock
+    xprocess_query
+    xprocess_mem_read
+};
+allow dumper_t self:ability {
+    nonroot
+    settypeid:dumper_t__run
+};
+allow dumper_t__run devb_t:channel connect;
+
+# Pseudo terminals, for ssh and the terminal window.
+derive_type devc_pty_t run devc_pty_t__run;
+allow_attach devc_pty_t {
+    /dev/ttyp*
+    /dev/ptyp*
+};
+allow devc_pty_t self:ability {
+    nonroot
+    rsrcdbmgr
+    settypeid:devc_pty_t__run
+};
+
+derive_type mqueue_t run mqueue_t__run;
+allow_attach mqueue_t {
+    mqueue:/
+    /dev/mqueue
+};
+allow mqueue_t self:ability {
+    nonroot
+    # Tells sysconf() its limits.
+    confset:19,20,32
+    settypeid:mqueue_t__run
+};
+
+# ===== The Pi's own network =====
+
+# Ethernet and Wi-Fi. The demo's two instances are in demo.txt.
+derive_type io_sock_t run io_sock_t__run;
+allow_attach io_sock_t {
+    # It also takes a mount request, which loads a driver.
+    mount:/
+    socket+:/dev/socket/*
+    /dev/io-sock
+    /dev/bpf
+    /dev/pf
+    /dev/pfil
+    /dev/netmap
+    /dev/tun
+    /dev/tap
+    /dev/vmnet
+    # The Wi-Fi driver's control paths.
+    /dev/bcm0_ctrl
+    /dev/bcm1_ctrl
+    /dev/bcm_p2pdev3_ctrl
+};
+allow io_sock_t self:ability {
+    nonroot
+    settypeid:io_sock_t__run
+    # Makes the network abilities that common.txt does not declare. It
+    # ends when it cannot. The other instances find them made already.
+    able_create
+    io:0
+    # The Ethernet controller, the Wi-Fi chip's SDIO controller, their
+    # GPIO pins, and the memory kept for Wi-Fi's DMA.
+    interrupt:158,189,190
+    mem_phys:0xfd580000-0xfd58ffff,0xfd5d2000-0xfd5d2fff
+    mem_phys:0xfe200000-0xfe200fff,0xfe300000-0xfe300fff
+    mem_phys:0x2eff0000-0x2effffff
+};
+allow { io_sock_t io_sock_t__run } self:ability {
+    nonroot
+    # SIGPIPE to a process that writes to a closed connection.
+    signal:13
+};
+# sshd hands a terminal from one of its processes to another through a
+# socket, so io-sock takes hold of it on the way.
+allow { io_sock_t io_sock_t__run } devc_pty_t:channel connect;
+allow io_sock_t__run devb_t:channel connect;
+
+# Wi-Fi's log-in. The demo's Pi is on a cable, so the policy was learned
+# without a Wi-Fi connection.
+allow wpa_supplicant_t random_t:channel connect;
+
+allow dhcpcd_t self:ability {
+    nonroot
+    # The DHCP port, its own packets, and the address it sets.
+    network/privport
+    network/rawsocket
+    network/admin
+    # Its hook sets the clock once, with ntpdate, and starts mdnsd.
+    clockset
+    xprocess_query
+    spawn_setuid:49
+    spawn_setgid:49
+    settypeid:mdnsd_t
+    gain_priv:rlimit
+};
+allow dhcpcd_t random_t:channel connect;
+
+# Answers for the Pi's name, qnxpi.local.
+allow mdnsd_t self:ability {
+    nonroot
+    # Goes into the background, with room for more open files.
+    fork
+    pgrp
+    rlimit:5
+};
+
+# ===== USB =====
+
+allow_attach io_usb_t {
+    mount+:/dev/usb/io-usb-otg
+    mount+:/dev/usb/ctrl
+    mount+:/dev/usb/devu-hcd-bcm2711-xhci.so
+};
+allow io_usb_t pci_server_t:channel connect;
+allow io_usb_t self:ability {
+    io:0
+    interrupt:512
+    priority:0-253
+    mem_special
+    # The USB controller behind PCIe, the PCIe controller, and buffers
+    # for DMA, which lie elsewhere in the first GB at each start.
+    mem_phys:0x0-0x3fffffff,0xfd500000-0xfd509fff
+    mem_phys:0x600000000-0x600000fff
+};
+
+allow_attach usblauncher_t /usb/launcher/...;
+allow usblauncher_t io_usb_t:channel connect;
+
+# Keyboard and mouse.
+allow_attach io_hid_t {
+    mount:/
+    mount+:/dev/io-hid/io-hid
+    mount+:/dev/io-hid/devh-usb.so
+};
+allow io_hid_t io_usb_t:channel connect;
+allow io_hid_t self:ability {
+    io:0
+};
+
+# ===== I2C, GPIO, the firmware's mailbox =====
+
+derive_type i2c0_t run i2c0_t__run;
+allow_attach i2c0_t /dev/i2c0;
+allow i2c0_t self:ability {
+    settypeid:i2c0_t__run
+    interrupt:149
+    mem_phys:0xfe205000-0xfe205fff
+};
+
+# The bus with the touch glass, the codec and both sensors.
+derive_type i2c1_t run i2c1_t__run;
+allow_attach i2c1_t /dev/i2c1;
+allow i2c1_t self:ability {
+    settypeid:i2c1_t__run
+    interrupt:149
+    mem_phys:0xfe804000-0xfe804fff
+};
+
+derive_type rpi_gpio_t run rpi_gpio_t__run;
+allow_attach rpi_gpio_t /dev/gpio;
+allow rpi_gpio_t self:ability {
+    setuid:522
+    setgid:522
+    interrupt:145
+    priority:0-200
+    # The system timer, clock manager, GPIO and PWM registers.
+    mem_phys:0xfe003000-0xfe003fff,0xfe101000-0xfe101fff
+    mem_phys:0xfe200000-0xfe200fff,0xfe20c000-0xfe20cfff
+};
+allow rpi_gpio_t self:ability {
+    nonroot
+    settypeid:rpi_gpio_t__run
+};
+
+derive_type rpi_mbox_t run rpi_mbox_t__run;
+allow_attach rpi_mbox_t /dev/mailbox;
+allow rpi_mbox_t drm_t:channel connect;
+allow rpi_mbox_t self:ability {
+    mem_phys:0xfe00b000-0xfe00bfff
+    settypeid:rpi_mbox_t__run
+};
+allow { rpi_mbox_t rpi_mbox_t__run } self:ability {
+    setuid:523
+    setgid:523
+};
+
+derive_type rpi_thermal_t run rpi_thermal_t__run;
+allow_attach rpi_thermal_t {
+    /dev/thermal
+    /dev/thermal_ext
+};
+allow rpi_thermal_t drm_t:channel connect;
+allow rpi_thermal_t self:ability {
+    settypeid:rpi_thermal_t__run
+};
+
+# ===== Graphics =====
+
+# The graphics driver. It and Screen map the memory of every window and
+# buffer, which lies elsewhere each time. So both may map all of the
+# Pi's memory, here 2 GB, and that is the widest right in this policy.
+derive_type drm_t run drm_t__run;
+allow_attach drm_t {
+    /dev/dri/qnxcommand
+    /dev/dri/renderD128
+    /dev/dri/card*
+    /dev/drisnd/timer
+    /dev/drisnd/pcm*
+    /dev/drisnd/control*
+    /dev/udmabuf
+    /dev/vcio
+    /sys
+};
+allow drm_t self:ability {
+    settypeid:drm_t__run
+    rsrcdbmgr
+    rlimit:5
+    io:1
+    interrupt:65,106,107,114,116,121,122,128,129,133,138,141,142
+};
+allow { drm_t drm_t__run } self:ability {
+    setuid:36
+    setgid:36
+};
+allow { drm_t drm_t__run } self:ability {
+    nonroot
+    # All memory, and the registers of the display, the GPU and HDMI.
+    mem_phys:0x0-0x7fffffff,0xfe000000-0xfeffffff
+    mem_special
+    mem_lock
+    priority:0-253
+    # Maps buffers into its clients, and reads from their memory.
+    mem_peer
+    xprocess_mem_read
+};
+
+derive_type screen_t run screen_t__run;
+allow_attach screen_t /dev/screen;
+allow_attach { screen_t screen_t__run } /dev/name/local/gltracelogger/*;
+allow screen_t { random_t io_hid_t drm_t }:channel connect;
+allow screen_t self:ability {
+    settypeid:screen_t__run
+    rsrcdbmgr
+    rlimit:5
+    io:0
+    # Sets _CS_GRAPHICS, the path of its configuration.
+    confset:205
+};
+allow { screen_t screen_t__run } self:ability {
+    setuid:36
+    setgid:36
+};
+allow { screen_t screen_t__run } self:ability {
+    nonroot
+    # The memory of every window, see drm_t.
+    mem_phys:0x0-0x7fffffff
+    mem_special
+    mem_lock
+    # Says which process owns a window.
+    getid
+    xprocess_query
+};
+
+# The image's window manager.
+allow fullscreen_winmgr_t { drm_t screen_t }:channel connect;
+allow fullscreen_winmgr_t self:ability {
+    xprocess_query
+};
+
+# The image's desktop and the programs that it starts.
+allow_attach demolauncher_t /dev/name/local/gltracelogger/*;
+allow demolauncher_t { random_t drm_t screen_t devc_pty_t }:channel connect;
+
+# ===== Camera, video and remote screen, not used by the demo =====
+
+allow_attach vchiq_t /dev/vchiq;
+allow vchiq_t { rpi_mbox_t vcsm_t sensor_t }:channel connect;
+allow vchiq_t self:ability {
+    interrupt:66
+    mem_phys:0xfe00b000-0xfe00bfff
+};
+
+allow_attach vcsm_t {
+    /dev/vcsm
+    /dev/name/local/*
+};
+allow vcsm_t vchiq_t:channel connect;
+
+derive_type sensor_t run sensor_t__run;
+allow_attach sensor_t {
+    /dev/sensor
+    /dev/name/local/*
+};
+allow sensor_t { io_usb_t i2c0_t screen_t rpi_mbox_t vchiq_t vcsm_t
+    }:channel connect;
+allow sensor_t self:ability {
+    settypeid:sensor_t__run
+    io:0
+    # The clock manager and the camera interface.
+    mem_phys:0xfe101000-0xfe102fff,0xfe801000-0xfe802fff
+};
+allow { sensor_t sensor_t__run } self:ability {
+    setuid:521
+    setgid:521
+};
+
+allow_attach mm_renderer_t /dev/mm-renderer;
+
+# The VNC server.
+allow vncserv_t { pipe_t drm_t screen_t }:channel connect;
+allow vncserv_t self:ability {
+    fork
+    pgrp
+    public_channel
+};

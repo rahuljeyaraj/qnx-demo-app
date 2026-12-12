@@ -1,0 +1,93 @@
+# SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+# SPDX-License-Identifier: Apache-2.0
+#
+# Security policy of the demo's Raspberry Pi 4, part 2 of 7: what the
+# other parts share. docs/secpol.md describes the policy, how it is
+# compiled and how the Pi starts with it. The order of the parts is
+# types, common, system, login, demo, imu, rht.
+#
+# A process whose type has no rule for something is refused it, root or
+# not. "nonroot" in a rule gives the rights to every user. Without it
+# only a process that runs as root has them.
+
+# No type gets a right without a rule.
+type default_rules;
+allow default_rules self:ability { };
+
+# ===== Rights that a server checks, not the kernel =====
+
+# io-sock. A type needs a rule for the first two.
+# admin: set up an interface, an address or a route, or use sysctl.
+ability network/admin allow { };
+# rawsocket: a raw IP socket, as ping has.
+ability network/rawsocket allow { };
+# privport: a port number below 1024.
+ability network/privport allow { };
+# jailroot: io-sock looks it up for every client, and gives it to
+# everybody without a policy too.
+ability network/jailroot allow { root nonroot };
+
+# The file systems. mount-blk: mount one. chown: give a file away.
+ability vfs/mount-blk allow { };
+ability iofunc/chown allow { };
+
+# plms. control: start and stop a component. query: list them.
+# comp_heartbeat: report as a component that plms watches.
+ability plms/control allow { };
+ability plms/query allow { };
+ability plms/comp_heartbeat allow { root nonroot };
+
+# io-snd. Setting a mixer control of sound card 0 or 1, as amixer does.
+class snd_control {
+    controlC0_update_elements
+    controlC1_update_elements
+};
+
+# ===== Groups of types =====
+
+# Every program. It loads shared libraries, which needs both rights, and
+# it writes to the log and reaches the files on the SD card. The
+# permissions of each file still apply.
+allow program self:ability {
+    nonroot
+    prot_exec
+    map_fixed
+};
+allow program { slogger2_t devb_t }:channel connect;
+
+# A server: it may attach a path, if an allow_attach rule names it, and
+# take connections from other processes.
+allow server self:ability {
+    nonroot
+    pathspace
+    public_channel
+};
+
+# A program that starts other programs. They keep its type, unless it
+# has settypeid for another one.
+allow starter self:ability {
+    nonroot
+    spawn
+    fork
+    pgrp
+};
+allow starter pipe_t:channel connect;
+
+# A program that uses the Pi's own network.
+allow net_user io_sock_t:channel connect;
+allow net_user self:ability {
+    nonroot
+    network/jailroot
+};
+
+# An io-sock instance.
+allow io_sock self:ability {
+    nonroot
+    # Reads the group and session of a client.
+    getid
+    # RLIMIT_CHANNELS_NP: more channels than a process may have.
+    rlimit:14
+    # Keeps its memory in place for the devices.
+    mem_lock
+};
+allow io_sock random_t:channel connect;

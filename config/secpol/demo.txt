@@ -1,0 +1,158 @@
+# SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+# SPDX-License-Identifier: Apache-2.0
+#
+# Security policy of the demo's Raspberry Pi 4, part 5 of 7: the demo.
+# config/start-demo.sh.example and config/plms-secpol.conf.example start
+# these programs with these types. No driver here runs as root.
+
+# ===== plms, which starts the buses, the gateway and the music =====
+
+derive_type plms_t run plms_t__run;
+allow_attach plms_t {
+    /dev/plms
+    /dev/name/local/plms
+};
+allow plms_t self:ability {
+    settypeid:plms_t__run
+};
+# It starts a component again after a crash, so it keeps these.
+allow { plms_t plms_t__run } self:ability {
+    spawn_setuid:33,1000
+    spawn_setgid:33,1000
+    setgid:0,522,524
+    child_newapp
+    settypeid:io_sock_can_t,io_sock_t1s_t,can_setup_t,t1s_setup_t
+    settypeid:t1s_gateway_t,music_rx_t
+    # SIGTERM, then SIGKILL, to a component that it stops.
+    signal:9,15
+};
+
+# ===== The two buses =====
+
+# The SPI driver, for both bus boards.
+derive_type spi_t run spi_t__run;
+allow_attach spi_t /dev/io-spi/...;
+allow spi_t self:ability {
+    nonroot
+    settypeid:spi_t__run
+    # The DMA controller and SPI registers, and their interrupts.
+    interrupt:112,114,150,151
+    mem_phys:0xfe007000-0xfe007fff,0xfe204000-0xfe204fff
+};
+allow { spi_t spi_t__run } self:ability {
+    nonroot
+    # Reserves its DMA channels.
+    rsrcdbmgr
+};
+
+# The io-sock instance /can with QNX's SocketCAN and can-mcp25xxfd.
+derive_type io_sock_can_t run io_sock_can_t__run;
+allow_attach io_sock_can_t {
+    mount:/
+    socket+:/can/dev/socket/*
+    /can/dev/*
+};
+allow io_sock_can_t spi_t:channel connect;
+allow io_sock_can_t self:ability {
+    nonroot
+    settypeid:io_sock_can_t__run
+    # The CAN controller's interrupt pin, which the driver sets up in
+    # the GPIO registers itself.
+    interrupt:145
+    mem_phys:0xfe200000-0xfe200fff
+};
+
+# The io-sock instance /t1s with our 10BASE-T1S driver. The driver goes
+# through the SPI and GPIO drivers, so it needs no hardware right.
+derive_type io_sock_t1s_t run io_sock_t1s_t__run;
+allow_attach io_sock_t1s_t {
+    mount:/
+    socket+:/t1s/dev/socket/*
+    /t1s/dev/*
+};
+allow io_sock_t1s_t { spi_t rpi_gpio_t }:channel connect;
+allow io_sock_t1s_t self:ability {
+    nonroot
+    settypeid:io_sock_t1s_t__run
+};
+
+# The set-up scripts, which plms runs after each start of an instance.
+allow can_setup_t io_sock_can_t:channel connect;
+allow can_setup_t self:ability {
+    network/admin
+    network/jailroot
+};
+allow t1s_setup_t io_sock_t1s_t:channel connect;
+allow t1s_setup_t self:ability {
+    network/admin
+    network/jailroot
+};
+
+# ===== Programs of the demo, as qnxuser =====
+
+# The gateway between the two buses. It tells the app about itself over
+# the Pi's own network stack.
+# A signal reaches its loop through a pipe.
+allow t1s_gateway_t { io_sock_t1s_t io_sock_can_t pipe_t }:channel connect;
+
+# Plays the music stream from /t1s.
+allow music_rx_t { io_sock_t1s_t io_snd_t }:channel connect;
+allow music_rx_t self:ability {
+    nonroot
+    network/jailroot
+};
+
+# The touch app.
+allow demo_app_t { drm_t screen_t io_sock_t1s_t io_sock_can_t imu_t rht_t
+    }:channel connect;
+
+# ===== Sound and touch =====
+
+# io-snd with QNX's I2S driver and our codec driver. The image's io-snd,
+# before the demo starts, has this type too. It plays through the PWM
+# pins and USB, and needs the rights marked "image" for it.
+derive_type io_snd_t run io_snd_t__run;
+allow_attach io_snd_t {
+    mount:/
+    /dev/snd
+};
+allow io_snd_t i2c1_t:channel connect;
+# image
+allow io_snd_t io_usb_t:channel connect;
+allow io_snd_t self:ability {
+    nonroot
+    settypeid:io_snd_t__run
+    io:0
+    # 117 and the PWM registers (0xfe20c000) are for the image.
+    interrupt:117,118,120
+    # The DMA controller, GPIO and I2S registers.
+    mem_phys:0xfe007000-0xfe007fff,0xfe200000-0xfe200fff
+    mem_phys:0xfe203000-0xfe203fff,0xfe20c000-0xfe20cfff
+};
+allow { io_snd_t io_snd_t__run } self:ability {
+    nonroot
+    # Its DMA memory is in the first GB, elsewhere at each start. And
+    # the clock manager, for the sample rate of each stream.
+    mem_phys:0x0-0x3fffffff,0xfe101000-0xfe101fff
+    mem_lock
+    # Reserves its DMA channels.
+    rsrcdbmgr
+    # Names the process that has a stream open.
+    xprocess_query
+};
+
+# mtouch with our GT911 driver. The image's mtouch, before the demo
+# starts, has this type too, and needs io-hid.
+derive_type mtouch_t run mtouch_t__run;
+allow_attach mtouch_t /dev/mtouch/*;
+allow mtouch_t { i2c1_t rpi_gpio_t screen_t io_hid_t }:channel connect;
+allow mtouch_t self:ability {
+    settypeid:mtouch_t__run
+    rsrcdbmgr
+    io:0
+};
+# It becomes qnxuser, with that user's groups.
+allow { mtouch_t mtouch_t__run } self:ability {
+    setuid:1000
+    setgid:0,27,36,521-525,1000,2001
+};
