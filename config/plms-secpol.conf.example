@@ -1,0 +1,121 @@
+// SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+// SPDX-License-Identifier: Apache-2.0
+//
+// The same as config/plms.conf.example, for a Raspberry Pi with a
+// security policy in force. The start script takes this file then, as
+// /data/demo/plms-secpol.conf.
+//
+// "stype" is the security type a process starts with. The policy gives
+// that type what the process needs, so io-sock starts as QNX's io-sock
+// user (33) and not as root. It needs the groups spi (524) for the SPI
+// devices and gpio (522) for the GPIO driver. docs/secpol.md describes
+// the policy.
+
+component "can_sock" {
+    task "main" {
+        // QNX's SocketCAN module and the CAN board's driver, from
+        // qnx/socketcan, with the board's configuration.
+        command = "/system/bin/io-sock"
+        stype = "io_sock_can_t"
+        user = "33:33"
+        groups = [522, 524]
+        args = "-m /data/demo/mods-can.so -d /data/demo/devs-can-mcp25xxfd.so -o prefix=/can,config=/data/demo/can.conf"
+        exec()
+    }
+    task "board" {
+        // A new instance starts with the driver's own bit timing. The
+        // script sets the timing every node on the bus shares, then
+        // brings can0 up.
+        command = "/proc/boot/sh"
+        stype = "can_setup_t"
+        args = "/data/demo/can-setup.sh"
+        waitfor_pathname("/can/dev/socket", 100, 10000)
+        exec_expect_exit(0, 15000)
+    }
+    task "recovery" {
+        repair = "RESTART"
+        max_tries = 5
+        wait_time = 3000
+    }
+    start_sequence = ["main", "board"]
+}
+
+component "t1s_sock" {
+    task "main" {
+        // Our 10BASE-T1S driver from qnx-t1s and its configuration.
+        command = "/system/bin/io-sock"
+        stype = "io_sock_t1s_t"
+        user = "33:33"
+        groups = [522, 524]
+        args = "-o prefix=/t1s,config=/data/demo/lan865x.conf -d /data/demo/devs-lan865x.so"
+        exec()
+    }
+    task "setup" {
+        // A new instance has no address, and io-sock makes its BPF
+        // device for root alone. The script waits for lan865x0, gives
+        // it the Pi's address and opens the BPF device to t1s-gateway's
+        // user.
+        command = "/proc/boot/sh"
+        stype = "t1s_setup_t"
+        args = "/data/demo/t1s-setup.sh"
+        waitfor_pathname("/t1s/dev/socket", 100, 10000)
+        exec_expect_exit(0, 15000)
+    }
+    task "recovery" {
+        repair = "RESTART"
+        max_tries = 5
+        wait_time = 3000
+    }
+    start_sequence = ["main", "setup"]
+}
+
+component "t1s_gateway" {
+    task "main" {
+        // The gateway needs no root, only the access list that
+        // t1s-setup.sh sets. uid 1000 is qnxuser.
+        command = "/data/demo/t1s-gateway"
+        stype = "t1s_gateway_t"
+        args = "-c /data/demo/gateway.conf"
+        user = "1000:1000"
+        exec()
+    }
+    task "recovery" {
+        repair = "RESTART"
+        max_tries = 5
+        wait_time = 3000
+    }
+    // Starts once both buses have started. "stateless": a restart of a
+    // bus leaves the gateway running. It closes that bus and opens it
+    // again by itself when the bus is back.
+    depend = ["can_sock:stateless", "t1s_sock:stateless"]
+    start_sequence = ["main"]
+}
+
+component "music_rx" {
+    task "main" {
+        // The music receiver needs no root: a UDP socket in /t1s, and
+        // the sound card, which io-snd opens to every user. The start
+        // script starts io-snd itself.
+        command = "/data/demo/music-rx"
+        stype = "music_rx_t"
+        args = "-t /t1s"
+        user = "1000:1000"
+        exec()
+    }
+    task "recovery" {
+        repair = "RESTART"
+        max_tries = 5
+        wait_time = 3000
+    }
+    // Starts once the 10BASE-T1S bus has started. A restart of the bus
+    // leaves it running: it opens its socket again by itself.
+    depend = ["t1s_sock:stateless"]
+    start_sequence = ["main"]
+}
+
+module "demo" {
+    "can_sock"
+    "t1s_sock"
+    "t1s_gateway"
+    "music_rx"
+}

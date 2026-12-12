@@ -23,6 +23,10 @@
 # Only the SPI driver must start. When a bus or the sound card does not
 # come up, the script says so in the log and goes on, so that the rest
 # of the demo still runs.
+#
+# With a security policy in force, each program starts with a security
+# type of its own, and the SPI driver, io-snd and the sensor drivers
+# start as their own users instead of root. docs/secpol.md describes it.
 
 # Directory with spi.conf, plms, plmsctrl, libplms.so.1, plms.conf,
 # can.conf, can-setup.sh, mods-can.so, devs-can-mcp25xxfd.so, canctrl,
@@ -53,6 +57,29 @@ CAN_SOCK=/can
 CAN_IF=can0
 T1S_SOCK=/t1s
 T1S_IF=lan865x0
+# How each program starts. With a policy in force, "on -T" gives it its
+# type from the policy, and the policy gives it what it needed root for.
+# QNX's IDs are 524 for group spi and 525 for group i2c. io-snd has none,
+# so 530 is ours.
+if [ -e /proc/boot/secpol.bin ]; then
+	ON_SPI="on -T spi_t -u 524:524"
+	ON_SND="on -T io_snd_t -u 530:530,525"
+	ON_MTOUCH="on -T mtouch_t"
+	ON_IMU="on -T imu_t -u $APP_USER"
+	ON_RHT="on -T rht_t -u $APP_USER"
+	ON_APP="on -T demo_app_t -u $APP_USER"
+	PLMS_TYPE="-t plms_t"
+	PLMS_CONF=plms-secpol.conf
+else
+	ON_SPI="on -u 0:524"
+	ON_SND=
+	ON_MTOUCH=
+	ON_IMU=on
+	ON_RHT=
+	ON_APP="on -u $APP_USER"
+	PLMS_TYPE=
+	PLMS_CONF=plms.conf
+fi
 # For the awk conditions below.
 export D CAN_SOCK T1S_SOCK
 
@@ -91,7 +118,8 @@ stop() {
 # serve Screen, so the system's goes too. The system's io-snd goes, so
 # that the HAT's card is the only one.
 stop $(pids '$2 == (ENVIRON["D"] "/demo-app")')
-stop $(pids '$2 ~ /(^|\/)plms$/ && index($0, ENVIRON["D"] "/plms.conf")')
+stop $(pids '$2 ~ /(^|\/)plms$/ &&
+    $0 ~ (ENVIRON["D"] "/plms(-secpol)?[.]conf")')
 stop $(pids '$2 ~ /(^|\/)t1s-gateway$/')
 stop $(pids '$2 ~ /(^|\/)music-rx$/')
 stop $(pids '$2 ~ /(^|\/)mtouch$/')
@@ -104,10 +132,10 @@ stop $(pids '$2 ~ /(^|\/)io-sock$/ &&
     $0 ~ ("prefix=" ENVIRON["CAN_SOCK"] "(,| |$)")')
 stop $(pids '$2 ~ /(^|\/)spi-bcm2711$/')
 
-# 2. The SPI driver reads its configuration only at start-up. Started as
-# the image starts it: as root in group spi (524), so the devices it makes
-# belong to that group.
-on -u 0:524 spi-bcm2711 -c $D/spi.conf &
+# 2. The SPI driver reads its configuration only at start-up. Without a
+# policy it starts as the image starts it, as root in group spi. Either
+# way the devices it makes belong to that group.
+$ON_SPI spi-bcm2711 -c $D/spi.conf &
 if ! waitfor /dev/io-spi/spi0/dev0 10; then
 	echo "spi-bcm2711 did not start"
 	exit 1
@@ -120,7 +148,7 @@ fi
 # t1s-gateway once both instances have started, and music-rx once /t1s
 # has. The script waits for the gateway, up to 20 s, and logs what plms
 # runs.
-$D/plms -v -s demo $D/plms.conf
+$D/plms $PLMS_TYPE -v -s demo $D/$PLMS_CONF
 i=0
 while [ -z "$(pids '$2 ~ /(^|\/)t1s-gateway$/')" ] && [ $i -lt 40 ]; do
 	i=$((i + 1))
@@ -139,7 +167,7 @@ LD_LIBRARY_PATH=$D $D/plmsctrl listall
 # have loaded, or exits when the codec does not answer. music-rx opens
 # the card when a stream starts. The controls start at the driver's
 # defaults each time io-snd starts.
-LD_LIBRARY_PATH=$D:/system/lib/dll:/system/lib io-snd -c $D/io-snd.conf
+LD_LIBRARY_PATH=$D:/system/lib/dll:/system/lib $ON_SND io-snd -c $D/io-snd.conf
 i=0
 while ! aplay -l 2>/dev/null | grep -q "$SND_CARD" && [ $i -lt 20 ]; do
 	i=$((i + 1))
@@ -161,16 +189,16 @@ else
 fi
 
 # 5. mtouch takes the GT911 driver from $D.
-LD_LIBRARY_PATH=$D:$LD_LIBRARY_PATH mtouch -c $D/mtouch.conf -U $APP_USER &
+LD_LIBRARY_PATH=$D:$LD_LIBRARY_PATH $ON_MTOUCH mtouch -c $D/mtouch.conf -U $APP_USER &
 
-# 6. The sensor drivers start as root, to attach their paths, and go on
-# as $APP_USER.
+# 6. Without a policy the sensor drivers start as root, to attach their
+# paths, and go on as $APP_USER.
 # The IMU driver starts at the shell's priority. Its thread that reads
 # the sensor runs at the driver's -P, 21 by default, above the busy
 # job's 15. That needs qnx-asm330lhh from commit dc329a9 on.
 ids=$(id -u $APP_USER):$(id -g $APP_USER)
-on -C $IMU_CPU $D/imu-asm330lhh -w $IMU_WATERMARK -U $ids &
-$D/rht-sht4x -U $ids &
+$ON_IMU -C $IMU_CPU $D/imu-asm330lhh -w $IMU_WATERMARK -U $ids &
+$ON_RHT $D/rht-sht4x -U $ids &
 if ! waitfor /dev/imu0 5; then
 	echo "the IMU driver did not start"
 fi
@@ -179,5 +207,5 @@ if ! waitfor /dev/rht0 5; then
 fi
 
 # 7. The app needs no root.
-on -u $APP_USER $D/demo-app &
+$ON_APP $D/demo-app &
 echo "demo-app started, process $!"
