@@ -82,8 +82,8 @@ and its `docs/frames.md` describes the UDP messages.
 
 ## Status
 
-Not released yet. The app has run on a Raspberry Pi 4 with QNX SDP 8.0,
-a GT911 touch glass under our touch driver, the CAN node and the
+0.1.0 is the first release. The app has run on a Raspberry Pi 4 with
+QNX SDP 8.0, a GT911 touch glass under our touch driver, the CAN node and the
 10BASE-T1S node:
 [docs/usage.md](docs/usage.md#checks-on-the-pi) lists the checks.
 

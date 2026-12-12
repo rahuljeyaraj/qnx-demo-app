@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-12
+
 The first release.
 
 ### Added
@@ -153,3 +155,6 @@ The first release.
   the policy in force, the example start script gives each program its
   type, and the SPI driver, io-snd, both io-sock instances and our own
   drivers run without root.
+
+[unreleased]: https://github.com/rahuljeyaraj/qnx-demo-app/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/rahuljeyaraj/qnx-demo-app/releases/tag/v0.1.0
