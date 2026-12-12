@@ -938,7 +938,8 @@ pin when the chip resets itself or stops answering. qnx-t1s 0.1.0 then
 fails while the pin is an input. A driver with qnx-t1s pull request
 [#6](https://github.com/rahuljeyaraj/qnx-t1s/pull/6) makes the pin an
 output again first. As root, `gpio-bcm2711 get 5` shows the pin's
-function.
+function. A fix for the CAN driver is proposed in
+[qnx/socketcan#2](https://github.com/qnx/socketcan/pull/2).
 
 ## The log
 
