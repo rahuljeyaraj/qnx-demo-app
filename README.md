@@ -136,7 +136,9 @@ io-snd for the HAT and the two sensor drivers, the music stream and its
 sender, the script that
 holds the 10BASE-T1S chip in reset, the log and the checks on the Pi.
 [docs/demo.md](docs/demo.md) says what the presenter does on the
-laptop.
+laptop. [docs/secpol.md](docs/secpol.md) says how to run the whole demo
+with a QNX security policy, where every process has only the rights it
+needs.
 
 ## Licence
 

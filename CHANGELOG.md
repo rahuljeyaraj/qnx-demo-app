@@ -145,3 +145,11 @@ The first release.
 - The example start script starts the IMU driver, on the last core, and
   the SHT4x driver. Both attach their paths as root
   and go on as the app's user.
+- A QNX security policy for the whole Raspberry Pi 4 of the demo,
+  `config/secpol`, with a type for every process and a comment for every
+  right. `tools/secpol-types.py` and `tools/secpol-image.py` make the
+  typed start files and the boot image from the user's own Pi, and
+  `tools/secpol-learn.sh` starts `secpolgenerate` from a boot image. With
+  the policy in force, the example start script gives each program its
+  type, and the SPI driver, io-snd, both io-sock instances and our own
+  drivers run without root.
