@@ -22,10 +22,10 @@ partition, which nothing reads when the Pi starts. The layout of the
 image is in sys/image.h and sys/startup.h of the SDP.
 
 --start-line adds a line to the image's startup script, before the line
-that starts slm. It needs mkifs from the SDP, in the PATH after
-qnxsdp-env or given with --mkifs. The tool first compiles the script
-without the line, and goes on only if that gives the script in the
-image.
+that starts slm, and --slm-type starts slm with a security type. Both
+need mkifs from the SDP, in the PATH after qnxsdp-env or given with
+--mkifs. The tool first compiles the script without the change, and goes
+on only if that gives the script in the image.
 
 It stops without writing anything when a check fails. Python 3 standard
 library only.
@@ -303,8 +303,9 @@ def compile_script(text, mkifs):
             return ImageFs(f.read(), 0).read("startup-script")
 
 
-def startup_script(image, lines, mkifs):
-    """Returns the image's startup script with lines before slm's line."""
+def startup_script(image, lines, slm_type, mkifs):
+    """Returns the image's startup script with lines before slm's line,
+    and slm with a type if slm_type is not None."""
     build = image.fs.read(IFS_BUILD).decode()
     boot = re.search(r"^\[virtual=.*?\{\n(.*?)^\}", build, re.M | re.S)
     script = re.search(r"^\[\+script\] startup-script = \{\n(.*?)^\}", build,
@@ -318,11 +319,13 @@ def startup_script(image, lines, mkifs):
     if compile_script(text, mkifs) != image.fs.read(SCRIPT):
         raise ImageError(f"the startup script in {IFS_BUILD} does not give "
                          "the one in the image")
-    slm = list(re.finditer(r"^\s*slm\s", text, re.M))
+    slm = list(re.finditer(r"^[ \t]*(?=slm\s)", text, re.M))
     if len(slm) != 1:
         raise ImageError("the startup script does not start slm once")
-    at = slm[0].start()
-    text = text[:at] + "".join(v + "\n" for v in lines) + text[at:]
+    start = "".join(v + "\n" for v in lines) + slm[0][0]
+    if slm_type is not None:
+        start += f"on -T {slm_type} "
+    text = text[:slm[0].start()] + start + text[slm[0].end():]
     return compile_script(text, mkifs)
 
 
@@ -346,9 +349,11 @@ def main():
     p.add_argument("--start-line", action="append", default=[],
                    metavar="LINE",
                    help="add LINE to the startup script, before slm starts")
+    p.add_argument("--slm-type", metavar="TYPE",
+                   help="start slm with this security type")
     p.add_argument("--mkifs", default="mkifs",
-                   help="the SDP's mkifs, for --start-line (default: the "
-                   "one in the PATH)")
+                   help="the SDP's mkifs, for --start-line and --slm-type "
+                   "(default: the one in the PATH)")
     a = p.parse_args()
 
     if os.path.exists(a.output) and os.path.samefile(a.source, a.output):
@@ -363,13 +368,14 @@ def main():
         if path in put:
             raise ImageError(f"{path} is added twice")
         put[path] = read_file(name)
-    if a.start_line:
+    if a.start_line or a.slm_type:
         mkifs = shutil.which(a.mkifs)
         if mkifs is None:
             raise ImageError(f"{a.mkifs} not found: run qnxsdp-env first")
         if SCRIPT in put:
-            raise ImageError(f"--start-line cannot change an added {SCRIPT}")
-        put[SCRIPT] = startup_script(source, a.start_line, mkifs)
+            raise ImageError(f"an added {SCRIPT} cannot be changed")
+        put[SCRIPT] = startup_script(source, a.start_line, a.slm_type,
+                                     mkifs)
     drop = DROP + [d.lstrip("/") for d in a.drop if d.lstrip("/") not in DROP]
 
     data = edit(source, put, drop)
