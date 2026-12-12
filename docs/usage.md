@@ -940,10 +940,8 @@ and `/t1s` at the same time, so after the start script, or after a new
 start of `/can`, GPIO 5 can be an input. The pin's pull-up keeps RESET_N
 high, and 10BASE-T1S works on. `chip-reset.sh` makes the pin an output
 again before it drives it. The driver resets the chip through the same
-pin when the chip resets itself or stops answering. qnx-t1s 0.1.0 then
-fails while the pin is an input. A driver with qnx-t1s pull request
-[#6](https://github.com/rahuljeyaraj/qnx-t1s/pull/6) makes the pin an
-output again first. As root, `gpio-bcm2711 get 5` shows the pin's
+pin when the chip resets itself or stops answering, and it also makes
+the pin an output again first. As root, `gpio-bcm2711 get 5` shows the pin's
 function. A fix for the CAN driver is proposed in
 [qnx/socketcan#3](https://github.com/qnx/socketcan/pull/3).
 
