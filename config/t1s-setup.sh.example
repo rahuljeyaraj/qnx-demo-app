@@ -59,3 +59,11 @@ fi
 if ! arp -s $SINK_ADDR $SINK_MAC pub only; then
 	echo "t1s-setup: publishing $SINK_ADDR failed" >&2
 fi
+
+# With a security policy in force, the instance now gives up the rights
+# that it needed only to start.
+if [ -e /proc/boot/secpol.bin ] &&
+    ! sysctl qnx.sec.transition=1 >/dev/null; then
+	echo "t1s-setup: $T1S_SOCK did not change its security type" >&2
+	exit 1
+fi
