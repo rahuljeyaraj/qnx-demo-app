@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+# SPDX-License-Identifier: Apache-2.0
+#
+# Security policy of the demo's Raspberry Pi 4, part 7 of 7: the
+# temperature and humidity driver, qnx-sht4x.
+
+# After its start the driver needs no right at all. It has its bus and
+# its path open by then.
+derive_type rht_t run rht_t__run;
+allow_attach rht_t /dev/rht0;
+allow rht_t i2c1_t:channel connect;
+allow rht_t self:ability {
+    nonroot
+    settypeid:rht_t__run
+};
+# The path belongs to qnxuser, and nobody else can read it.
+mount_point 1000:1000 rw-r----- /dev/rht0;

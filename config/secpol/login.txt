@@ -1,0 +1,112 @@
+# SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+# SPDX-License-Identifier: Apache-2.0
+#
+# Security policy of the demo's Raspberry Pi 4, part 4 of 7: people who
+# log in. pam_secpol gives each login the type of its user, from
+# /data/secpol/boot/pam_secpol_users. Without it a shell over ssh would
+# have the rights of sshd.
+
+# sshd. It stays root, because it starts each login as that user.
+allow ssh_t random_t:channel connect;
+allow ssh_t self:ability {
+    # Port 22, and the user sshd (15) in an empty root directory for the
+    # part before the login.
+    network/privport
+    chroot:0
+    setuid:15
+    setgid:15
+    # The log-in as one of the users, with the user's groups.
+    setuid:1000-1006
+    setgid:0,27,36,521-525,1000-1006,2001
+    settypeid:user_qnxuser_t,user_other_t
+};
+
+# login on the serial console. Root may log in here.
+allow console_t devc_con_t:channel connect;
+allow console_t random_t:channel connect;
+allow console_t self:ability {
+    # Gives the terminal to the user.
+    iofunc/chown
+    setuid:1000-1006
+    setgid:0,27,36,521-525,1000-1006,2001
+    settypeid:user_qnxuser_t,user_other_t,user_root_t
+};
+
+# A shell of any user: reads the list of processes, and uses the Pi's
+# own network and a terminal.
+allow person self:ability {
+    nonroot
+    xprocess_query
+};
+# The terminal of a login gets its user as the owner. sshd does that, as
+# root and with the type of the user.
+allow person self:ability {
+    iofunc/chown
+};
+allow person { random_t devc_pty_t devc_con_t mqueue_t }:channel connect;
+
+# qnxuser, who runs the demo. The rights without "nonroot" are for
+# programs that start as root for a user: sudo, su and ping, and sshd
+# just before it becomes this user.
+allow user_qnxuser_t self:ability {
+    # sudo reads its settings as user 1.
+    setuid:0,1,1000
+    setgid:0,27,36,521-525,1000,2001
+    settypeid:user_root_t
+    network/rawsocket
+};
+# The two buses, the sound card, the GPIO pins and the two sensors. The
+# owner and the permissions of each path still apply.
+allow user_qnxuser_t { io_sock_t1s_t io_sock_can_t io_snd_t rpi_gpio_t
+    imu_t rht_t }:channel connect;
+
+# user1 to user6, who have nothing to do with the demo.
+allow user_other_t self:ability {
+    setuid:1001-1006
+    setgid:36,521-525,1001-1006
+};
+
+# Root through sudo. It starts and stops the demo and the Pi. It is not
+# the root of a system without a policy: it cannot map a device, attach
+# an interrupt, attach a path or give itself another right.
+allow user_root_t self:ability {
+    # start-demo.sh starts each part with its type and its user.
+    spawn_setuid:524,530,1000
+    spawn_setgid:524,530,1000
+    # su, sudo in a script that sudo started, and ping.
+    setuid:0,1,1000-1006
+    setgid:0,27,36,521-525,1000-1006,2001
+    settypeid:plms_t,spi_t,io_snd_t,mtouch_t,imu_t,rht_t,demo_app_t
+    settypeid:user_qnxuser_t,user_other_t,secpolmonitor_t
+    # Stops any process, and restarts the Pi. shutdown locks its memory
+    # first, because it stops the SD card's driver too.
+    signal
+    reboot
+    mem_lock
+    # plmsctrl.
+    plms/control
+    plms/query
+    # ifconfig and sysctl, and ping from sudo.
+    network/admin
+    network/rawsocket
+};
+# As qnxuser, and the touch and picture tools, which use Screen.
+allow user_root_t { io_sock_t1s_t io_sock_can_t io_snd_t rpi_gpio_t imu_t
+    rht_t plms_t spi_t i2c1_t drm_t screen_t slm_t }:channel connect;
+# amixer sets the volumes of the demo's sound card.
+allow user_root_t io_snd_t__run:snd_control {
+    controlC0_update_elements
+    controlC1_update_elements
+};
+
+# secpolmonitor, which shows each refusal as it happens. It follows the
+# kernel's trace, so it can read more than any other type here, and only
+# root can start it: on -T secpolmonitor_t secpolmonitor -ap
+allow_attach secpolmonitor_t /dev/name/local/_tracelog;
+allow secpolmonitor_t self:ability {
+    trace
+    io
+    interrupt:2147418112
+    mem_phys
+    xprocess_query
+};

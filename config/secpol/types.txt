@@ -1,0 +1,103 @@
+# SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+# SPDX-License-Identifier: Apache-2.0
+#
+# Security policy of the demo's Raspberry Pi 4, part 1 of 7: the names
+# of all types. The compiler wants a type declared before a rule uses
+# it, and the rules of the parts use each other's types.
+#
+# A type named "..._run" is what a program changes to after its start.
+# The words after a type are the groups it is in, see common.txt.
+
+attribute program;
+attribute server;
+attribute starter;
+attribute net_user;
+attribute io_sock;
+attribute person;
+
+# system.txt
+type slm_t, program, server, starter, net_user;
+type slogger2_t, program, server;
+type slogger2_t__run;
+type pci_server_t, program, server;
+type devb_t, program, server;
+type devb_t__run, program, server;
+type random_t, program, server;
+type random_t__run;
+type fsevmgr_t, program, server;
+type fsevmgr_t__run;
+type devc_con_t, program, server;
+type devc_con_t__run;
+type pipe_t, program, server;
+type pipe_t__run;
+type dumper_t, program, server;
+type dumper_t__run;
+type devc_pty_t, program, server;
+type devc_pty_t__run;
+type mqueue_t, program, server;
+type mqueue_t__run;
+type io_sock_t, program, server, io_sock;
+type io_sock_t__run, io_sock;
+type wpa_supplicant_t, program, net_user;
+type dhcpcd_t, program, starter, net_user;
+type mdnsd_t, program, net_user;
+type io_usb_t, program, server;
+type usblauncher_t, program, server;
+type io_hid_t, program, server;
+type i2c0_t, program, server;
+type i2c0_t__run;
+type i2c1_t, program, server;
+type i2c1_t__run;
+type rpi_gpio_t, program, server;
+type rpi_gpio_t__run;
+type rpi_mbox_t, program, server;
+type rpi_mbox_t__run;
+type rpi_thermal_t, program, server;
+type rpi_thermal_t__run;
+type drm_t, program, server;
+type drm_t__run, program;
+type screen_t, program, server;
+type screen_t__run, program, server;
+type fullscreen_winmgr_t, program;
+type demolauncher_t, program, server, starter, net_user;
+type vchiq_t, program, server;
+type vcsm_t, program, server;
+type sensor_t, program, server;
+type sensor_t__run;
+type mm_renderer_t, program, server;
+type vncserv_t, program, net_user;
+
+# login.txt
+type ssh_t, program, starter, net_user;
+type console_t, program, starter;
+type user_qnxuser_t, program, starter, net_user, person;
+type user_other_t, program, starter, net_user, person;
+type user_root_t, program, starter, net_user, person;
+type secpolmonitor_t, program, server;
+
+# demo.txt
+type plms_t, program, server, starter;
+type plms_t__run, program, starter;
+type spi_t, program, server;
+type spi_t__run;
+type io_sock_can_t, program, server, io_sock;
+type io_sock_can_t__run, io_sock;
+type io_sock_t1s_t, program, server, io_sock;
+type io_sock_t1s_t__run, io_sock;
+type can_setup_t, program, starter;
+type t1s_setup_t, program, starter;
+type t1s_gateway_t, program, net_user;
+type music_rx_t, program;
+type demo_app_t, program, net_user;
+type io_snd_t, program, server;
+type io_snd_t__run, program;
+type mtouch_t, program, server;
+type mtouch_t__run;
+
+# imu.txt
+type imu_t, program, server;
+type imu_t__run;
+
+# rht.txt
+type rht_t, program, server;
+type rht_t__run;

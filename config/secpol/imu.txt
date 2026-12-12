@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+# SPDX-License-Identifier: Apache-2.0
+#
+# Security policy of the demo's Raspberry Pi 4, part 6 of 7: the motion
+# sensor driver, qnx-asm330lhh.
+
+# After its start the driver needs no right at all. It has its bus, its
+# pin and its path open by then.
+derive_type imu_t run imu_t__run;
+allow_attach imu_t /dev/imu0;
+allow imu_t { i2c1_t rpi_gpio_t }:channel connect;
+allow imu_t self:ability {
+    nonroot
+    settypeid:imu_t__run
+};
+# The path belongs to qnxuser, and nobody else can read it.
+mount_point 1000:1000 rw-r----- /dev/imu0;
